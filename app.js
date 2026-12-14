@@ -125,7 +125,9 @@ const TYPES = [['invest', 'Investment'], ['savings', 'Savings (daily interest)']
 function pageAccount(id) {
   const i = S.accounts.findIndex(a => a.id === id), a = S.accounts[i]; if (!a) return pageAccounts();
   const e = a.type === 'epf', b = C.latestBalance(a, today()), N = horizonMonths(), v = seriesOf(a, N), ix = thin(N), p = `accounts.${i}`;
-  const past = a.balances.filter(x => x.d <= today()).sort((x, y) => x.d.localeCompare(y.d)), prev = past.at(-2), c = colorOf(a);
+  const recs = a.balances.filter(x => x.d <= today()).sort((x, y) => x.d.localeCompare(y.d)), prev = recs.at(-2), led = e ? epfLedger(S) : [];
+  const day = {}; for (const y of led) for (const x of y.items) day[x.d] = { d: x.d, v: x.bal }; for (const x of recs) day[x.d] = x;   // a recorded balance wins over a rebuilt one
+  const past = Object.values(day).sort((x, y) => x.d.localeCompare(y.d)), c = colorOf(a);
   const xs = [...past.map(x => dec(x.d)), ...ix.slice(1).map(monthX)], pn = past.length;
   const hist = a.balances.map((x, j) => [x, j]).sort(([x], [y]) => y.d.localeCompare(x.d)).map(([x, j]) => `<tr><td class="nw">${niceDate(x.d)}${x.d > today() ? ' <span class="tag">Plan</span>' : ''}</td><td><b>${n2(x.v)}</b>${x.orig ? `<small>${esc(x.orig.cur)} ${n2(x.orig.amt)} at ${x.orig.fx}</small>` : ''}</td>
     ${e ? `<td>${x.p != null ? n2(x.p) : ''}</td><td>${x.s != null ? n2(x.s) : ''}</td><td>${x.f != null ? n2(x.f) : ''}</td>` : ''}<td class="l">${x.fileId ? `<button class="link" data-act="openfile" data-id="${esc(x.fileId)}">${esc(x.src)}</button>` : esc(x.src || 'Typed')}${x.est ? '<small>split estimated</small>' : ''}</td>
@@ -139,8 +141,9 @@ function pageAccount(id) {
     ${e ? '<label>Total (RM)<input type="number" step="0.01" min="0" name="v"></label><span class="or">or</span><label>Persaraan<input type="number" step="0.01" min="0" name="p"></label><label>Sejahtera<input type="number" step="0.01" min="0" name="s"></label><label>Fleksibel<input type="number" step="0.01" min="0" name="f"></label>' : '<label>Balance (RM)<input type="number" step="0.01" name="v" required></label>'}
     <button class="btn main">Save</button>${e ? '' : '<p class="muted">A future date is kept as a plan and joins the forecast from that month.</p>'}</form>
   ${horizonPick()}
-  ${plot({ xs: xs.length > 1 ? xs : [monthX(0), ...xs], axis: 'year', h: 260, aria: `${a.name}: ${past.length} recorded balances, then a forecast to ${f0(v[N])} in ${atMonth(N)}`, label: k => { const q = xs.length > 1 ? k : k - 1; return q < pn ? (past[q] ? 'Recorded ' + niceDate(past[q].d) : 'Today') : 'Forecast, end of ' + atMonth(ix[q - pn + 1]); },
+  ${plot({ xs: xs.length > 1 ? xs : [monthX(0), ...xs], axis: 'year', h: 260, aria: `${a.name}: ${past.length} past balances, then a forecast to ${f0(v[N])} in ${atMonth(N)}`, label: k => { const q = xs.length > 1 ? k : k - 1; return q < pn ? (past[q] ? 'Recorded ' + niceDate(past[q].d) : 'Today') : 'Forecast, end of ' + atMonth(ix[q - pn + 1]); },
     series: [{ name: 'Recorded', c, dots: true, vals: [...past.map(x => x.v), ...ix.slice(1).map(() => null)] }, { name: 'Forecast', c, dash: true, vals: [...past.map((x, k) => k === pn - 1 ? x.v : null), ...ix.slice(1).map(k => v[k])] }] })}
+  ${e ? epfMonths(led) : ''}
   <div class="cols"><div>
     <section><h2>Statements and balances</h2>${hist ? `<div class="scrollx"><table><tr><th>Date</th><th>Balance (RM)</th>${e ? '<th>Persaraan</th><th>Sejahtera</th><th>Fleksibel</th>' : ''}<th class="l">From</th><th></th></tr>${hist}</table></div>` : '<p class="muted">Nothing here yet.</p>'}</section>
     ${e ? epfCheck() : ''}
@@ -148,6 +151,19 @@ function pageAccount(id) {
     <section><h2>Plan</h2>${e ? `<div class="two">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div><label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label><p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
       : `<div class="two">${field('Add each month (RM)', p + '.monthly')}<label>Starting<input type="month" data-p="${p}.start" value="${esc(a.start || '')}"></label>${field('Growth % a year', p + '.rate')}<label>Type${sel(p + '.type', TYPES)}</label></div>${field('Name', p + '.name', { text: true })}<p><button class="link bad" data-act="delacc" data-i="${i}">Remove this account</button></p>`}</section>
   </div></div>`;
+}
+function epfMonths(led) {
+  if (!led.length) return '<section><h2>Month by month</h2><p class="muted">Attach your KWSP member statement (Penyata Ahli) and every contribution and withdrawal is listed here.</p></section>';
+  const next = S.payslips.find(r => r.m === addMonth(led[0].rec.thru, 1));
+  const table = y => { const ins = y.items.filter(x => x.kind === 'in'), tot = k => sum(y.items, k), cell = v => v ? n2(v) : '';
+    return `<div class="scrollx"><table class="led"><tr><th>Paid in</th><th class="l">For</th><th class="wide-only">Employer</th><th class="wide-only">You</th><th>Change</th><th class="wide-only">Persaraan 75%</th><th class="wide-only">Sejahtera 15%</th><th class="wide-only">Fleksibel 10%</th><th>Balance</th></tr>
+      ${[...y.items].reverse().map(x => { const r = x.kind === 'in' && S.payslips.find(q => q.m === x.m), ok = r && Math.abs(+r.erEpf - x.er) < .005 && Math.abs(+r.eeEpf - x.ee) < .005;
+        return `<tr><td class="nw">${niceDate(x.d).slice(0, -5)}<span class="wide-only"> ${x.d.slice(0, 4)}</span></td><td class="l">${x.kind === 'in' ? `${mLabel(x.m)} wage<small class="${ok ? 'good' : r ? 'bad' : ''}">${ok ? 'Matches payslip' : r ? `Payslip says ${n2(+r.erEpf + +r.eeEpf)}` : 'No payslip attached'}</small><small class="phone-only">You ${n2(x.ee)}, employer ${n2(x.er)}</small>` : x.kind === 'out' ? 'Withdrawal' : 'Dividend or adjustment'}</td>
+          <td class="wide-only">${cell(x.er)}</td><td class="wide-only">${cell(x.ee)}</td><td><b class="${x.net < 0 ? 'bad' : ''}">${x.net > 0 ? '+' : ''}${n2(x.net)}</b></td><td class="wide-only">${cell(x.p)}</td><td class="wide-only">${cell(x.s)}</td><td class="wide-only">${cell(x.f)}</td><td><b>${n2(x.bal)}</b></td></tr>`; }).join('')}
+      ${y.open ? `<tr><td class="nw">1 Jan ${y.year}</td><td class="l">Opening balance</td>${'<td class="wide-only"></td>'.repeat(5)}<td></td><td><b>${n2(y.open)}</b></td></tr>` : ''}
+      <tr class="tot"><td>${y.year}</td><td class="l">${ins.length} contributions</td><td class="wide-only">${n2(sum(ins, 'er'))}</td><td class="wide-only">${n2(sum(ins, 'ee'))}</td><td>${n2(tot('net'))}</td><td class="wide-only">${n2(tot('p'))}</td><td class="wide-only">${n2(tot('s'))}</td><td class="wide-only">${n2(tot('f'))}</td><td>${n2(y.rec.v)}</td></tr></table></div>`; };
+  return `<section><h2>Month by month</h2>${next ? `<p class="muted">Next: ${fmt(+next.erEpf + +next.eeEpf)} for ${mLabel(next.m)}${next.est ? ' (estimate)' : ''}, due by ${niceDate(addMonth(next.m, 1) + '-15')}.</p>` : ''}${table(led[0])}
+    ${led.slice(1).map(y => `<details><summary>${y.year}: ${n2(y.rec.v)} at year end</summary>${table(y)}</details>`).join('')}</section>`;
 }
 function epfCheck() {
   const rec = C.latestBalance(epfAcc(), today()); if (!rec) return '';
@@ -270,7 +286,7 @@ function showItem() {
       <div class="two"><label>Balance date<input type="date" name="date" value="${esc(it.date)}" required></label><label>Currency<select name="cur">${['MYR', 'USD', 'SGD'].map(c => `<option ${c === it.cur ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
       ${it.cur !== 'MYR' ? `<label>1 ${it.cur} in RM${it.fx ? ' (last rate used, please check)' : ''}<input type="number" step="any" min="0" name="fx" value="${esc(it.fx)}" required placeholder="Today's rate"></label>` : ''}
       ${fields.map(([k, t]) => `<label>${t}<input type="number" step="0.01" name="${k}" value="${it.val[k] ?? ''}"></label>`).join('')}
-      <p class="hint">${it.kwsp && e ? `KWSP member statement. Saving also records its ${it.kwsp.paid.length} contributions and ${it.kwsp.withdrawals.length} withdrawals.` : it.kind === 'image' ? 'Pictures cannot be read automatically yet. Type the figures you see, or copy the text out of the picture and paste it below.' : it.again ? 'Read the same way as last time.' : it.found.length ? (e ? 'Click a box, then the matching figure on the statement.' : 'Wrong figure? Click the right one on the statement. It is remembered for next time.') : 'No figures could be read. Type them in, or paste the text below.'}</p>
+      <p class="hint">${it.kwsp && e ? `KWSP member statement. Saving adds its ${it.kwsp.paid.length} contributions and ${it.kwsp.withdrawals.length} withdrawals to your EPF page, month by month.` : it.kind === 'image' ? 'Pictures cannot be read automatically yet. Type the figures you see, or copy the text out of the picture and paste it below.' : it.again ? 'Read the same way as last time.' : it.found.length ? (e ? 'Click a box, then the matching figure on the statement.' : 'Wrong figure? Click the right one on the statement. It is remembered for next time.') : 'No figures could be read. Type them in, or paste the text below.'}</p>
       ${it.kind !== 'table' && (it.kind === 'image' || !it.found.length) ? '<label>Pasted text<textarea name="paste" rows="3"></textarea></label>' : ''}
       <p class="cmp" role="status"></p><div class="sf"><button class="btn main">Save</button><button type="button" class="btn" data-act="skip">Skip</button></div></form></div>`;
   drawPaper(it); syncDoc(it);
@@ -309,7 +325,7 @@ async function saveDoc(d) {
   if (d.cur !== 'MYR' && !(+d.fx > 0)) return say(`Type how many ringgit 1 ${d.cur} is.`);
   let a = S.accounts.find(x => x.id === d.acc);
   if (!a) { a = newAccount(d.newname, d.newtype || 'invest'); }
-  addBalance(a, { d: d.date, v: r2(d.cur === 'MYR' ? d.val.v : d.val.v * d.fx), ...(epfDoc && keys.length ? { p: d.val.p, s: d.val.s, f: d.val.f } : {}), ...(epfDoc && d.kwsp ? { thru: d.kwsp.thru, paid: d.kwsp.paid } : {}), ...(d.cur !== 'MYR' ? { orig: { cur: d.cur, amt: d.val.v, fx: +d.fx } } : {}), src: d.file.name, fileId: await keepFile(d.file) });
+  addBalance(a, { d: d.date, v: r2(d.cur === 'MYR' ? d.val.v : d.val.v * d.fx), ...(epfDoc && keys.length ? { p: d.val.p, s: d.val.s, f: d.val.f } : {}), ...(epfDoc && d.kwsp ? { thru: d.kwsp.thru, paid: d.kwsp.paid, year: d.kwsp.year, ...(d.kwsp.open ? { open: d.kwsp.open } : {}) } : {}), ...(d.cur !== 'MYR' ? { orig: { cur: d.cur, amt: d.val.v, fx: +d.fx } } : {}), src: d.file.name, fileId: await keepFile(d.file) });
   if (epfDoc && d.kwsp) S.withdrawals = [...S.withdrawals.filter(w => w.d.slice(0, 4) !== d.kwsp.year), ...d.kwsp.withdrawals].sort((x, y) => x.d.localeCompare(y.d));   // the statement lists the whole year
   a.learn = { ...a.learn, ...Object.fromEntries(Object.entries(d.pick).filter(([, k]) => k)) }; if (d.cur !== 'MYR') a.fx = +d.fx;
   Q.saved.push(a.id); next();

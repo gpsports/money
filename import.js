@@ -117,12 +117,15 @@ function parseKwsp(cells) {
   const lines = rows.map(r => r.cells.sort((a, b) => a.x - b.x).map(c => c.s).join(' ').replace(/\s+/g, ' ')), num = s => +s.replace(/,/g, ''), day = s => s.split('/').reverse().join('-'), N = '(-?[\\d,]+\\.\\d{2})';
   if (!lines.some(l => /PENYATA AHLI|JUMLAH SIMPANAN/i.test(l))) return null;
   const last = re => { const l = lines.find(x => re.test(x) && /\.\d{2}$/.test(x)); return l ? num(l.match(/(-?[\d,]+\.\d{2})$/)[1]) : null; }, find = re => lines.map(l => re.exec(l)).find(Boolean);
+  const opening = re => { const l = lines.find(x => re.test(x) && /\.\d{2}$/.test(x)), n = l?.match(/-?[\d,]+\.\d{2}/g); return n?.length === 5 ? num(n[0]) : null; };   // opening, in, out, dividend, closing
   const out = { p: last(/^Akaun Persaraan/i), s: last(/^Akaun Sejahtera/i), f: last(/^Akaun Fleksibel/i), paid: [], withdrawals: [] }, tot = find(/JUMLAH SIMPANAN\s*:?\s*RM\s*([\d,]+\.\d{2})/i), dt = find(/Tarikh Penyata\s*:?\s*(\d{2}\/\d{2}\/\d{4})/i), yr = find(/PENYATA AHLI TAHUN (\d{4})/i);
   out.v = tot ? num(tot[1]) : null; out.d = dt ? day(dt[1]) : ''; out.year = yr?.[1] || out.d.slice(0, 4);
+  if (out.year < out.d.slice(0, 4)) out.d = `${out.year}-12-31`;   // an earlier year's statement printed later still shows that year's closing balance
+  const op = [/^Akaun Persaraan/i, /^Akaun Sejahtera/i, /^Akaun Fleksibel/i].map(opening); if (op.every(x => x != null)) out.open = { p: op[0], s: op[1], f: op[2] };
   for (const l of lines) {
     let m = new RegExp(`^([A-Za-z]{3})-(\\d{2}) .*?(\\d{2}/\\d{2}/\\d{4}) ${N} ${N} ${N}$`).exec(l);
     if (m && monthNo(m[1])) { const k = (2000 + +m[2]) * 12 + monthNo(m[1]) - 2; out.paid.push({ m: `${Math.floor(k / 12)}-${String(k % 12 + 1).padStart(2, '0')}`, d: day(m[3]), er: num(m[4]), ee: num(m[5]) }); }
-    m = new RegExp(`^Pengeluaran.*? (\\d{2}/\\d{2}/\\d{4}) ${N}$`).exec(l); if (m) out.withdrawals.push({ d: day(m[1]), a: Math.abs(num(m[2])) });
+    m = new RegExp(`^Pengeluaran.*? (\\d{2}/\\d{2}/\\d{4}) ${N}$`).exec(l); if (m) out.withdrawals.push({ d: day(m[1]), a: Math.abs(num(m[2])), ...(/Persaraan/i.test(l) ? { k: 'p' } : /Sejahtera/i.test(l) ? { k: 's' } : {}) });   // no k = Fleksibel
   }
   if ([out.p, out.s, out.f, out.v].some(x => x == null) || Math.abs(cents(out.p + out.s + out.f) - out.v) > .005) return null;   // not understood: fall back to click-to-pick
   out.thru = out.paid.map(x => x.m).sort().at(-1); return out;

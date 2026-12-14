@@ -35,6 +35,22 @@ function epfCredited(st, rec) {
   if (!rec.thru && addMonth(thru, 1) < rec.d.slice(0, 7) && upTo(addMonth(thru, 1)).length && Math.abs(add(upTo(addMonth(thru, 1))) - wd - rec.v) < 1) thru = addMonth(thru, 1);
   return { rows: upTo(thru), contrib: add(upTo(thru)), wd, thru };
 }
+// EPF month by month, rebuilt from the newest statement of each year: every contribution split 75/15/10, every withdrawal,
+// and the balance after each. Anything the list does not explain (dividend, adjustment) becomes its own line, so it always ends on the statement.
+function epfLedger(st) {
+  const recs = {}, acc = st.accounts.find(a => a.type === 'epf');
+  for (const b of [...(acc?.balances || [])].sort((x, y) => x.d.localeCompare(y.d))) if (b.paid?.length && b.p != null) recs[b.year || b.paid.at(-1).d.slice(0, 4)] = b;
+  return Object.entries(recs).map(([year, rec]) => {
+    const items = [...rec.paid.map(x => ({ ...x, kind: 'in', p: r2((x.er + x.ee) * .75), s: r2((x.er + x.ee) * .15), f: r2((x.er + x.ee) * .10) })),
+      ...st.withdrawals.filter(w => w.d.startsWith(year) && w.d <= rec.d).map(w => ({ d: w.d, kind: 'out', p: 0, s: 0, f: 0, [w.k || 'f']: -w.a }))].sort((a, b) => a.d.localeCompare(b.d));
+    const add = k => items.reduce((t, x) => t + x[k], 0), gap = k => r2(rec[k] - add(k));
+    const open = rec.open || { p: gap('p'), s: gap('s'), f: gap('f') }, bal = { ...open };
+    const rest = { p: r2(gap('p') - open.p), s: r2(gap('s') - open.s), f: r2(gap('f') - open.f) };
+    if (['p', 's', 'f'].some(k => Math.abs(rest[k]) > .005)) items.push({ d: rec.d, kind: 'other', ...rest });
+    for (const x of items) { for (const k of ['p', 's', 'f']) bal[k] = r2(bal[k] + x[k]); x.net = r2(x.p + x.s + x.f); x.bal = r2(bal.p + bal.s + bal.f); }
+    return { year, rec, open: r2(open.p + open.s + open.f), items };
+  }).sort((a, b) => b.year.localeCompare(a.year));
+}
 // Adds new settings to older saved data, and builds the account list from the old single-balance fields.
 function upgrade(saved) {
   const d = defaults(), st = Object.assign({}, d, saved);

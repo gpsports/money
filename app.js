@@ -73,6 +73,7 @@ function todo() {
   if (S.payslips.length) for (let [yy, mm] = (have[0] || prev).split('-').map(Number); `${yy}-${String(mm).padStart(2, '0')}` <= prev; mm === 12 ? (yy++, mm = 1) : mm++) {
     const ym = `${yy}-${String(mm).padStart(2, '0')}`, r = S.payslips.find(x => x.m === ym); if (!r || r.est) list.push([`${mLabel(ym)} payslip is missing`, 'Attach it to keep your income and EPF right.', '']);
   }
+  for (const r of S.payslips.filter(x => !x.est)) { const e = epfMatch(S, r); if (e.state === 'diff') list.push([`${mLabel(r.m)} EPF does not match`, `Payslip ${n2(+r.erEpf + +r.eeEpf)}, KWSP received ${n2(e.er + e.ee)}. Ask HR.`, 'epf', 'See']); if (e.state === 'missing') list.push([`${mLabel(r.m)} EPF was not received`, `${n2(+r.erEpf + +r.eeEpf)} was due by ${niceDate(e.due)} and is not on your statement. Ask HR.`, 'epf', 'See']); }
   for (const a of S.accounts) {
     const b = C.latestBalance(a, t), plan = a.balances.find(x => x.d > t);
     if (!b) list.push([`${a.name} has no balance yet`, plan ? `It counts as RM0 today. Your plan of ${f0(plan.v)} starts ${niceDate(plan.d)}.` : 'It counts as RM0 until you add one.', a.id]);
@@ -115,7 +116,7 @@ function pageOverview() {
       <tr class="tot"><td>Total</td><td>${fmt(tot(0))}</td><td>${f0(sum(ser, 'y1'))}</td><td>${f0(tot(N))}</td></tr></table></div>
       <p class="muted">Forecasts are estimates from the growth rates and deposits you set on each account. EPF follows the "${esc(scenario().name)}" salary plan and is mostly locked until 55.</p></section>
   </div><div>
-    ${list.length ? `<section><h2>Needs you</h2><ul class="todo">${list.map(([t, d, id]) => `<li><div><b>${esc(t)}</b><small>${esc(d)}</small></div><button class="btn" data-act="attach" data-acc="${esc(id)}">Attach</button></li>`).join('')}</ul></section>` : '<section><h2>Up to date</h2><p class="muted">Every payslip and balance is current.</p></section>'}
+    ${list.length ? `<section><h2>Needs you</h2><ul class="todo">${list.map(([t, d, id, see]) => `<li><div><b>${esc(t)}</b><small>${esc(d)}</small></div>${see ? `<a class="btn" href="#/acc/${esc(id)}">${see}</a>` : `<button class="btn" data-act="attach" data-acc="${esc(id)}">Attach</button>`}</li>`).join('')}</ul></section>` : '<section><h2>Up to date</h2><p class="muted">Every payslip and balance is current.</p></section>'}
     ${goalPanel()}
   </div></div>`;
 }
@@ -157,7 +158,7 @@ function epfMonths(led) {
   const next = S.payslips.find(r => r.m === addMonth(led[0].rec.thru, 1));
   const table = y => { const ins = y.items.filter(x => x.kind === 'in'), tot = k => sum(y.items, k), cell = v => v ? n2(v) : '';
     return `<div class="scrollx"><table class="led"><tr><th>Paid in</th><th class="l">For</th><th class="wide-only">Employer</th><th class="wide-only">You</th><th>Change</th><th class="wide-only">Persaraan 75%</th><th class="wide-only">Sejahtera 15%</th><th class="wide-only">Fleksibel 10%</th><th>Balance</th></tr>
-      ${[...y.items].reverse().map(x => { const r = x.kind === 'in' && S.payslips.find(q => q.m === x.m), ok = r && Math.abs(+r.erEpf - x.er) < .005 && Math.abs(+r.eeEpf - x.ee) < .005;
+      ${[...y.items].reverse().map(x => { const r = x.kind === 'in' && S.payslips.find(q => q.m === x.m), ok = r && epfMatch(S, r).state === 'ok';
         return `<tr><td class="nw">${niceDate(x.d).slice(0, -5)}<span class="wide-only"> ${x.d.slice(0, 4)}</span></td><td class="l">${x.kind === 'in' ? `${mLabel(x.m)} wage<small class="${ok ? 'good' : r ? 'bad' : ''}">${ok ? 'Matches payslip' : r ? `Payslip says ${n2(+r.erEpf + +r.eeEpf)}` : 'No payslip attached'}</small><small class="phone-only">You ${n2(x.ee)}, employer ${n2(x.er)}</small>` : x.kind === 'out' ? 'Withdrawal' : 'Dividend or adjustment'}</td>
           <td class="wide-only">${cell(x.er)}</td><td class="wide-only">${cell(x.ee)}</td><td><b class="${x.net < 0 ? 'bad' : ''}">${x.net > 0 ? '+' : ''}${n2(x.net)}</b></td><td class="wide-only">${cell(x.p)}</td><td class="wide-only">${cell(x.s)}</td><td class="wide-only">${cell(x.f)}</td><td><b>${n2(x.bal)}</b></td></tr>`; }).join('')}
       ${y.open ? `<tr><td class="nw">1 Jan ${y.year}</td><td class="l">Opening balance</td>${'<td class="wide-only"></td>'.repeat(5)}<td></td><td><b>${n2(y.open)}</b></td></tr>` : ''}
@@ -168,15 +169,23 @@ function epfMonths(led) {
 function epfCheck() {
   const rec = C.latestBalance(epfAcc(), today()); if (!rec) return '';
   const { rows, contrib, wd } = epfCredited(S, rec), want = r2(contrib - wd), diff = r2(rec.v - want), ok = Math.abs(diff) < 1;
-  const wrong = (rec.paid || []).map(x => [x, S.payslips.find(r => r.m === x.m)]).filter(([x, r]) => !r || Math.abs(+r.erEpf - x.er) > .005 || Math.abs(+r.eeEpf - x.ee) > .005);
-  return `<section><h2>Does it match your payslips?</h2><p>${ok ? '<b class="good">Yes, to the ringgit.</b>' : `<b class="bad">${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than your payslips explain.</b> ${diff > 0 ? 'A yearly dividend, or savings from before your first payslip here, would do this.' : 'Check for a withdrawal not listed below, or a month your employer has not paid in.'}`}</p>${rec.paid ? `<p>${wrong.length ? `<b class="bad">${wrong.length} of ${rec.paid.length} contributions differ from your payslips:</b> ${wrong.map(([x, r]) => `${mLabel(x.m)} wage, EPF has ${n2(x.er + x.ee)}, payslip ${r ? n2(+r.erEpf + +r.eeEpf) : 'missing'}`).join('; ')}.` : `All ${rec.paid.length} contributions on the statement match your payslips, yours and your employer's.`}</p>` : ''}
-    <table><tr><td>Contributions from ${rows.length} payslips, paid in by ${niceDate(rec.d)}</td><td>${fmt(contrib)}</td></tr><tr><td>Withdrawals</td><td>${fmt(-wd)}</td></tr><tr class="tot"><td>Expected</td><td>${fmt(want)}</td></tr></table>
+  const wrong = (rec.paid || []).map(x => [x, S.payslips.find(r => r.m === x.m)]).filter(([, r]) => !r || epfMatch(S, r).state !== 'ok'), both = (rec.paid || []).map(x => [x, S.payslips.find(r => r.m === x.m)]), tick = (a, b) => Math.abs(a - b) < .005 ? '<b class="good">Same</b>' : `<b class="bad">${n2(b - a)}</b>`;
+  const side = [['Employer', sum(both, ([, r]) => r?.erEpf), sum(both, ([x]) => x.er)], ['You', sum(both, ([, r]) => r?.eeEpf), sum(both, ([x]) => x.ee)]]; side.push(['Total', r2(side[0][1] + side[1][1]), r2(side[0][2] + side[1][2])]);
+  return `<section><h2>Does it match your payslips?</h2><p>${ok ? '<b class="good">Yes, ' + (Math.abs(diff) < .005 ? 'to the sen' : 'to the ringgit') + '.</b>' : `<b class="bad">${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than your payslips explain.</b> ${diff > 0 ? 'A yearly dividend, or savings from before your first payslip here, would do this.' : 'Check for a withdrawal not listed below, or a month your employer has not paid in.'}`}</p>${rec.paid ? `<p>${wrong.length ? `<b class="bad">${wrong.length} of ${rec.paid.length} contributions differ from your payslips:</b> ${wrong.map(([x, r]) => `${mLabel(x.m)} wage, EPF has ${n2(x.er + x.ee)}, payslip ${r ? n2(+r.erEpf + +r.eeEpf) : 'missing'}`).join('; ')}.` : `All ${rec.paid.length} contributions on the statement match your payslips, yours and your employer's.`}</p>` : ''}
+    ${rec.paid ? `<table><tr><th>${rec.paid.length} contributions</th><th>Payslips</th><th>KWSP</th><th></th></tr>${side.map(([l, a, b]) => `<tr class="${l === 'Total' ? 'tot' : ''}"><td>${l}</td><td>${n2(a)}</td><td>${n2(b)}</td><td>${tick(a, b)}</td></tr>`).join('')}</table><h3>Does it lead to the balance?</h3>` : ''}
+    <table><tr><td>Contributions from ${rows.length} payslips, paid in by ${niceDate(rec.d)}</td><td>${fmt(contrib)}</td></tr><tr><td>Withdrawals</td><td>${fmt(-wd)}</td></tr><tr class="tot"><td>Expected</td><td>${fmt(want)}</td></tr><tr><td>Statement balance</td><td>${fmt(rec.v)}</td></tr></table>
     <details><summary>Withdrawals (${S.withdrawals.length})</summary><table>${S.withdrawals.map((w, i) => `<tr><td><input type="date" data-p="withdrawals.${i}.d" value="${esc(w.d)}" aria-label="Withdrawal date"></td><td>${inp(`withdrawals.${i}.a`, { attr: 'aria-label="Withdrawal amount"' })}</td><td><button class="x" data-act="delwd" data-i="${i}" aria-label="Delete withdrawal">✕</button></td></tr>`).join('')}</table><p><button class="btn" data-act="addwd">Add a withdrawal</button></p></details></section>`;
 }
 const pageAccounts = () => `<h1>Accounts</h1><ul class="list">${S.accounts.map(a => { const b = C.latestBalance(a, today()); return `<li><a href="#/acc/${esc(a.id)}"><i class="dot" style="background:${colorOf(a)}"></i><span>${esc(a.name)}<small>${b ? niceDate(b.d) : 'No balance yet'}</small></span><b>${fmt(b?.v || 0)}</b></a></li>`; }).join('')}</ul><p><button class="btn" data-act="addacc">Add an account</button></p>`;
 
 // ---------- pay ----------
 const SLIP_KEYS = { basic: 'Basic', claims: 'Claims', other: 'Bonus or allowance', eeEpf: 'EPF', eeSocso: 'SOCSO', eeEis: 'EIS', skbbk: 'SKBBK (LINDUNG 24)', pcb: 'Income tax (PCB)', otherDed: 'Other deduction', erEpf: 'EPF', erSocso: 'SOCSO', erEis: 'EIS', hrdf: 'HRDF' };
+function slipEpf(r) {
+  const e = epfMatch(S, r), tot = fmt(+r.erEpf + +r.eeEpf);
+  return `<p class="note ${['diff', 'missing'].includes(e.state) ? 'warn' : ''}"><b>EPF check.</b> ${{ ok: `${tot} reached KWSP on ${e.d ? niceDate(e.d) : ''}. Employer ${n2(e.er)} and you ${n2(e.ee)}, the same as this payslip.`,
+    diff: `This payslip says employer ${n2(r.erEpf)} and you ${n2(r.eeEpf)}, but KWSP received ${n2(e.er)} and ${n2(e.ee)} on ${e.d ? niceDate(e.d) : ''}. Ask HR.`, missing: `${tot} was due by ${niceDate(e.due)} but is not on your latest KWSP statement. Ask HR.`,
+    due: `${tot} is due by ${niceDate(e.due)}. Attach your next KWSP statement to confirm it.`, none: 'Attach your KWSP statement to check that this contribution arrived.' }[e.state]}</p>`;
+}
 function pagePay() {
   const years = [...new Set(S.payslips.map(r => r.m.slice(0, 4)))].sort(), all = [...S.payslips].sort((a, b) => b.m.localeCompare(a.m));
   if (!years.includes(S.slYear)) S.slYear = years.at(-1) || today().slice(0, 4);
@@ -191,11 +200,13 @@ function pagePay() {
   <div class="split" role="img" aria-label="${parts.map(p => `${p[0]} ${fmt(p[1])}`).join(', ')}">${parts.map(p => `<i style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
   <div class="legend">${parts.map(p => `<span><i class="sq" style="background:${p[2]}"></i>${p[0]} <b>${fmt(p[1])}</b> ${(100 * p[1] / earn).toFixed(0)}%</span>`).join('')}</div>
   <div class="cols pay"><div><section><h2>Months ${years.length > 1 ? sel('slYear', years.map(y => [y, y])) : S.slYear}</h2>
-      <ul class="list months">${rows.map(x => `<li><button data-set="month" data-v="${x.m}" aria-pressed="${x === r}"><span>${mLabel(x.m)}<small>${x.est ? 'Estimate' : x.src ? 'From payslip' : 'Typed'}</small></span><b>${n2(slipNet(x))}</b></button></li>`).join('')}</ul>
+      <ul class="list months">${rows.map(x => `<li><button data-set="month" data-v="${x.m}" aria-pressed="${x === r}"><span>${mLabel(x.m)}<small>${x.est ? 'Estimate' : x.src ? 'From payslip' : 'Typed'}${x.est ? '' : { ok: ' · <span class="good">EPF matches</span>', diff: ' · <span class="bad">EPF differs</span>', missing: ' · <span class="bad">EPF not received</span>', due: ' · EPF due', none: '' }[epfMatch(S, x).state]}</small></span><b>${n2(slipNet(x))}</b></button></li>`).join('')}</ul>
       <p><button class="btn main" data-act="attach">Attach payslips</button> <button class="btn" data-act="addslip">Add a month by hand</button></p>
-      ${last ? `<p class="${Math.abs(gap) < .01 ? 'good' : 'bad'}">${Math.abs(gap) < .01 ? `Complete: matches the ${fmt(last.ytd.gross)} year-to-date on your ${mLabel(last.m)} payslip.` : `${fmt(Math.abs(gap))} ${gap < 0 ? 'missing' : 'too much'} against the year-to-date on your ${mLabel(last.m)} payslip. Check for a missing month.`}</p>` : '<p class="muted">Attach a payslip to check these months against its year-to-date total.</p>'}</section></div>
+      ${last ? `<p class="${Math.abs(gap) < .01 ? 'good' : 'bad'}">${Math.abs(gap) < .01 ? `Complete: matches the ${fmt(last.ytd.gross)} year-to-date on your ${mLabel(last.m)} payslip.` : `${fmt(Math.abs(gap))} ${gap < 0 ? 'missing' : 'too much'} against the year-to-date on your ${mLabel(last.m)} payslip. Check for a missing month.`}</p>` : '<p class="muted">Attach a payslip to check these months against its year-to-date total.</p>'}
+      ${(m => m.length ? `<p class="${m.every(s => s === 'ok' || s === 'due') ? 'good' : 'bad'}">EPF: ${m.filter(s => s === 'ok').length} of ${m.length} months match your KWSP statement${m.includes('due') ? `, ${m.filter(s => s === 'due').length} not due yet` : ''}. <a href="#/acc/epf">See the check</a></p>` : '')(rows.filter(x => !x.est).map(x => epfMatch(S, x).state).filter(s => s !== 'none'))}</section></div>
     <div><section><h2>${mLabel(r.m)} payslip</h2><table class="slip"><tr><th colspan="2">Earned</th></tr>${['basic', 'claims', 'other'].map(line).join('')}<tr><th colspan="2">Taken off</th></tr>${['eeEpf', 'eeSocso', 'eeEis', 'skbbk', 'pcb', 'otherDed'].map(line).join('')}
       <tr class="tot"><td>Take-home</td><td>${n2(net)}</td></tr><tr><th colspan="2">Paid by your employer on top</th></tr>${['erEpf', 'erSocso', 'erEis', 'hrdf'].map(line).join('')}</table>
+      ${r.est ? '' : slipEpf(r)}
       <p>${r.fileId ? `<button class="link" data-act="openfile" data-id="${esc(r.fileId)}">Open ${esc(r.src)}</button> · ` : ''}<label class="inline"><input type="checkbox" data-p="payslips.${i}.est" ${r.est ? 'checked' : ''}> This is an estimate</label> · <button class="link bad" data-act="delslip" data-i="${i}">Delete month</button></p></section></div></div>`;
 }
 

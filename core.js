@@ -35,6 +35,19 @@ function epfCredited(st, rec) {
   if (!rec.thru && addMonth(thru, 1) < rec.d.slice(0, 7) && upTo(addMonth(thru, 1)).length && Math.abs(add(upTo(addMonth(thru, 1))) - wd - rec.v) < 1) thru = addMonth(thru, 1);
   return { rows: upTo(thru), contrib: add(upTo(thru)), wd, thru };
 }
+// One payslip against the KWSP statements: did both shares arrive, and are they the same to the sen?
+// ok | diff | missing (a statement that should show it does not) | due (no statement late enough yet) | none (no statement lists contributions)
+function epfMatch(st, slip) {
+  const recs = (st.accounts.find(a => a.type === 'epf')?.balances || []).filter(b => b.paid?.length).sort((a, b) => a.d.localeCompare(b.d)), due = addMonth(slip.m, 1) + '-15';
+  if (!recs.length) return { state: 'none', due };
+  const rec = recs.filter(b => b.paid.some(x => x.m === slip.m)).at(-1);
+  if (rec) {
+    const hit = rec.paid.filter(x => x.m === slip.m), add = k => r2(hit.reduce((t, x) => t + x[k], 0)), er = add('er'), ee = add('ee');
+    return { state: Math.abs(er - slip.erEpf) < .005 && Math.abs(ee - slip.eeEpf) < .005 ? 'ok' : 'diff', er, ee, d: hit.at(-1).d, due };
+  }
+  if (slip.m < recs[0].paid.map(x => x.m).sort()[0]) return { state: 'none', due };                  // from before the first statement here
+  return { state: recs.at(-1).d > addMonth(slip.m, 1) + '-22' ? 'missing' : 'due', due };              // a week's grace: the 15th can fall on a weekend
+}
 // EPF month by month, rebuilt from the newest statement of each year: every contribution split 75/15/10, every withdrawal,
 // and the balance after each. Anything the list does not explain (dividend, adjustment) becomes its own line, so it always ends on the statement.
 function epfLedger(st) {

@@ -205,15 +205,15 @@ function tabEPF() {
   const real = (v, age) => v / Math.pow(1 + inf, age - startAge);
   const res = S.scenarios.map(sc => runEPF(sc));
   const tier = v => v >= 1.3e6 ? '<span class="good">Enhanced</span>' : v >= 650000 ? '<span class="good">Adequate</span>' : v >= 390000 ? 'Basic' : '<span class="bad">Below Basic</span>';
-  const scRows = S.scenarios.map((sc, i) => `<tr><td><i style="display:inline-block;width:10px;height:10px;background:${COLORS[i % 8]};border-radius:50%"></i>
-      ${inp(`scenarios.${i}.name`, { text: true, cls: 'wide' })}</td><td>${inp(`scenarios.${i}.start`)}</td><td>${inp(`scenarios.${i}.bump`)}</td><td>${inp(`scenarios.${i}.bumpAfter`)}</td>
-      <td>${inp(`scenarios.${i}.growth`)}</td><td>${inp(`scenarios.${i}.cap`)}</td><td><button class="x" data-act="delsc" data-i="${i}">✕</button></td></tr>`).join('');
+  const box = (i, k, l) => `<td data-l="${l}">${inp(`scenarios.${i}.${k}`, { attr: `aria-label="${l}"` })}</td>`;
+  const scRows = S.scenarios.map((sc, i) => `<tr class="${i === +S.sel ? 'on' : ''}"><td><i class="dot" style="background:${COLORS[i % 8]}"></i><b data-planname="${i}">${esc(sc.name)}</b></td>${box(i, 'start', 'Starting gross')}${box(i, 'bump', 'Raised to')}${box(i, 'bumpAfter', 'After how many months')}${box(i, 'growth', 'Raise % a year')}${box(i, 'cap', 'Stop raises at')}
+      <td><button type="button" class="x" data-act="delsc" data-i="${i}" aria-label="Delete ${esc(sc.name)}">✕</button></td></tr>`).join('');
   const out = res.map((r, i) => `<tr ${i === +S.sel ? 'class="on"' : ''}><td>${esc(S.scenarios[i].name)}</td>
       <td><b>${f0(r.snap[55] ?? 0)}</b></td><td class="muted">${f0(real(r.snap[55] ?? 0, 55))}</td>
       <td><b>${r.snap[60] != null ? f0(r.snap[60]) : '–'}</b></td><td class="muted">${r.snap[60] != null ? f0(real(r.snap[60], 60)) : '–'}</td>
       <td>${f0(r.final)}</td><td>${f0(r.tEe)}</td><td>${f0(r.tEr)}</td><td>${f0(r.tDiv)}</td><td>${f0(r.tWd)}</td><td>${tier(real(r.snap[60] ?? r.final, Math.min(60, +S.settings.endAge)))}</td></tr>`).join('');
   const series = res.map((r, i) => ({ name: S.scenarios[i].name, c: COLORS[i % 8], w: i === +S.sel ? 3.5 : 2,
-    pts: [[ageAt(st.startYear, st.startMonth), st.open.p + st.open.s + st.open.f], ...r.rows.filter(x => x.mo === 11 || x === r.rows.at(-1)).map(x => [x.age + 1 / 12, x.bal])] }));
+    pts: [[ageAt(st.startYear, st.startMonth), st.open.p + st.open.s + st.open.f], ...r.rows.filter(x => x.mo === 11 || x === r.rows.at(-1)).map(x => [x.age + 1 / 12, x === r.rows.at(-1) ? r.final : x.bal])] }));      // the last point includes the dividend earned since December
 
   const R = res[+S.sel] || res[0];
   let detail;
@@ -247,7 +247,7 @@ function tabEPF() {
 
   <div class="card">
     <h2>Salary scenarios <span class="muted">(also used by the forecasts and the car page)</span></h2>
-    <table><tr><th>Name</th><th>Starting gross</th><th>Raised to</th><th>…after N months</th><th>Raise % / year</th><th>Salary cap</th><th></th></tr>${scRows}</table>
+    <form data-save="plans" novalidate><div class="scrollx"><table class="plans"><tr><th>Plan (named from its numbers)</th><th>Starting gross</th><th>Raised to</th><th>After months</th><th>Raise % a year</th><th>Stop raises at</th><th></th></tr>${scRows}</table></div>${saveBar('plans')}</form><p class="muted">To remove a plan, use ✕ or clear its starting gross and save.</p>
     <p><button class="btn" data-act="addsc">+ Add scenario</button> <span class="muted">Raises apply every January from 2028. Set "Raise %" to 0 for no raises. The cap stops raises once the salary reaches it (e.g. RM10,000).</span></p>
   </div>
 

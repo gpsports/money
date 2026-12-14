@@ -104,7 +104,7 @@ function taxYear(o) {
 
 // Salary for month m (0 = first month of the projection). Raise each 12 months, capped.
 function wageAt(sc, m) {
-  const bumped = sc.bumpAfter !== '' && sc.bumpAfter != null && m >= +sc.bumpAfter;
+  const bumped = sc.bumpAfter !== '' && sc.bumpAfter != null && +sc.bump > 0 && m >= +sc.bumpAfter;
   const base = bumped ? +sc.bump : +sc.start;
   const w = base * Math.pow(1 + (+sc.growth || 0) / 100, Math.floor(m / 12));
   return r2(+sc.cap ? Math.min(w, Math.max(+sc.cap, base)) : w);

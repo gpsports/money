@@ -162,7 +162,8 @@ function salaryWords() {
     ${grows ? `<details><summary>Salary each year</summary><table>${years.map(([y, w]) => `<tr><td>${y}</td><td>${f0(w)}</td></tr>`).join('')}</table></details>` : ''}
 `;
 }
-const planFields = () => { const p = `scenarios.${S.scenarios.indexOf(scenario())}`; return `<details data-keep="plan"><summary>Change this salary plan</summary><div class="two" style="margin-top:10px">${field('Salary from January 2027 (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}${field('Name', p + '.name', { text: true })}</div></details>`; };
+const planFields = () => { const p = `scenarios.${S.scenarios.indexOf(scenario())}`; return `<details data-keep="plan"><summary>Change this salary plan</summary><div class="two" style="margin-top:10px">${field('Salary from January 2027 (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}</div>${nameLine(S.scenarios.indexOf(scenario()))}</details>`; };
+const nameLine = i => `<p class="muted">Plan name: <b data-planname="${i}">${esc(S.scenarios[i].name)}</b></p>`;
 const pickPlan = () => `<label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label>`;
 
 // ---------- Save buttons ----------
@@ -170,15 +171,16 @@ const pickPlan = () => `<label>Salary plan${sel('sel', S.scenarios.map((s, k) =>
 let lastSaved = {};
 const saveBar = id => `<div class="savebar"><button class="btn main" disabled>Save changes</button><span role="status">${lastSaved.id === id ? `<b class="good">Saved ${esc(when(lastSaved.at))}</b>` : ''}</span></div>`;
 const draft = () => document.querySelector('#app form.dirty');
-function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar button').disabled = false; f.querySelector('.savebar span').textContent = 'Not saved yet'; preview(f); }
-const planName = s => { const n = v => (+v).toLocaleString('en-MY'); return `${n(s.start)}${+s.bump && s.bumpAfter !== '' ? ` then ${n(s.bump)} after ${s.bumpAfter} month${+s.bumpAfter === 1 ? '' : 's'}` : ''}, ${+s.growth ? `+${+s.growth}% a year${+s.cap ? ' to ' + n(s.cap) : ''}` : 'no raises'}`; };
+function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar button').disabled = false; f.querySelector('.savebar span').textContent = 'Not saved yet'; preview(f);
+  f.querySelectorAll('[data-planname]').forEach(el => { const i = el.dataset.planname, x = { ...S.scenarios[i] }; for (const e of f.elements) { const m = /^scenarios\.(\d+)\.(\w+)$/.exec(e.dataset.p || ''); if (m && m[1] === i) x[m[2]] = e.value; } el.textContent = planName(x); }); }
 function saveForm(f) {
   const vals = [...f.elements].filter(e => e.dataset.p).map(e => [e.dataset.p, e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value]);
-  const bad = vals.find(([p, v]) => (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
-  if (bad) { const el = [...f.elements].find(e => e.dataset.p === bad[0]); el.closest('details')?.setAttribute('open', ''); f.querySelector('.savebar span').innerHTML = `<b class="bad">Check "${esc(el.closest('label').firstChild.textContent.trim())}"</b>`; el.focus(); return false; }
-  const auto = S.scenarios.map(x => x.name === planName(x));                             // a name that only describes the numbers follows them
+  const emptied = p => f.dataset.save === 'plans' && vals.some(([q, v]) => /\.start$/.test(q) && v > 0) && vals.find(([q]) => q === p.replace(/\.\w+$/, '.start'))?.[1] === '';      // clearing a starting salary in the table removes that plan
+  const bad = vals.find(([p, v]) => !emptied(p) && (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
+  const now = Object.fromEntries(vals), half = vals.find(([p, v]) => { const m = /^(scenarios\.\d+)\.(bump|bumpAfter)$/.exec(p); return m && v === '' && now[`${m[1]}.${m[2] === 'bump' ? 'bumpAfter' : 'bump'}`] !== ''; });
+  if (bad || half) { const el = [...f.elements].find(e => e.dataset.p === (bad || half)[0]); el.closest('details')?.setAttribute('open', ''); f.querySelector('.savebar span').innerHTML = `<b class="bad">${bad ? 'Check' : 'Also fill in'} "${esc(el.getAttribute('aria-label') || el.closest('label').firstChild.textContent.trim())}"</b>`; el.focus(); return false; }
   for (const [p, v] of vals) set(S, p, v);
-  S.scenarios.forEach((x, i) => { if (auto[i] && !vals.some(([p, v]) => p === `scenarios.${i}.name` && v !== x.name) || !x.name) x.name = planName(x); });
+  dropEmptyPlans(S); nameScenarios(S);
   f.classList.remove('dirty'); lastSaved = { id: f.dataset.save, at: new Date().toISOString() }; save(); cloud.run(); return true;
 }
 // Before anything that would drop a draft. false = stay here.
@@ -545,8 +547,9 @@ document.addEventListener('click', async e => {
   if (a === 'addwd') S.withdrawals.push({ d: today(), a: +S.settings.flexWd || 0 });
   if (a === 'delwd') S.withdrawals.splice(i, 1);
   if (a === 'addsc' && !settle()) return;
-  if (a === 'addsc') { S.scenarios.push({ ...scenario(), name: `My plan ${S.scenarios.length + 1}` }); S.sel = S.scenarios.length - 1; opened.add('plan'); }
-  if (a === 'delsc' && S.scenarios.length > 1) { S.scenarios.splice(i, 1); S.sel = Math.min(+S.sel, S.scenarios.length - 1); }
+  if (a === 'addsc') { S.scenarios.push({ ...scenario() }); S.sel = S.scenarios.length - 1; opened.add('plan'); }
+  if (a === 'delsc' && (!settle() || !confirm(`Delete "${S.scenarios[i]?.name}"?`))) return;
+  if (a === 'delsc' && S.scenarios.length > 1) { S.scenarios.splice(i, 1); S.sel = +S.sel > i ? +S.sel - 1 : Math.min(+S.sel, S.scenarios.length - 1); }
   if (a === 'reset') { if (!confirm(`Reset all figures${cloud.state.in ? ', on every device you use' : ''}? You can undo this from Earlier versions.`)) return; replaceAll({}, 'Before a reset'); render(); return; }
   if (a === 'export') { const url = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); Object.assign(document.createElement('a'), { href: url, download: `money-planner-backup-${today()}.json` }).click(); return; }
   if (a === 'import') {

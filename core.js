@@ -90,6 +90,11 @@ function keepVersion(why, data) {
   list = [{ at: new Date().toISOString(), why, data }, ...list].slice(0, 15);
   while (list.length) { try { localStorage.setItem(HISTORY, JSON.stringify(list)); return; } catch { list.pop(); } }   // short of space: drop the oldest
 }
+// A salary plan's name always describes its own numbers; it is never typed.
+const planName = s => { const n = v => (+v).toLocaleString('en-MY'); return `${n(s.start)}${+s.bump > 0 && s.bumpAfter !== '' && s.bumpAfter != null ? ` then ${n(s.bump)} after ${s.bumpAfter} month${+s.bumpAfter === 1 ? '' : 's'}` : ''}, ${+s.growth ? `+${+s.growth}% a year${+s.cap ? ' to ' + n(s.cap) : ''}` : 'no raises'}`; };
+// A plan with no starting salary is an emptied one: it goes, and the chosen plan stays chosen.
+function dropEmptyPlans(st) { const pick = st.scenarios[st.sel], keep = st.scenarios.filter(x => x && +x.start > 0); if (!keep.length) return; st.scenarios = keep; const i = keep.indexOf(pick); if (String(st.sel) !== String(i)) st.sel = Math.max(0, i); }
+const nameScenarios = st => { for (const x of st.scenarios) x.name = planName(x); };
 // Drops rows that could crash a page (no date, not a number) and puts back anything every page relies on.
 function repair(st) {
   const day = /^\d{4}-\d{2}-\d{2}$/, num = v => v !== '' && v != null && Number.isFinite(+v), d = defaults(), was = JSON.stringify(st);
@@ -99,6 +104,7 @@ function repair(st) {
   st.accounts = st.accounts.filter(a => a && a.id && a.type); for (const a of st.accounts) { a.name = String(a.name || 'Account'); a.balances = (Array.isArray(a.balances) ? a.balances : []).filter(b => b && day.test(b.d) && num(b.v)); }
   if (!st.accounts.some(a => a.type === 'epf')) st.accounts.unshift({ id: 'epf', type: 'epf', name: 'EPF', balances: [], color: 0 });
   if (!Array.isArray(st.scenarios) || !st.scenarios.length) st.scenarios = d.scenarios;
+  dropEmptyPlans(st); nameScenarios(st);
   if (!st.scenarios[st.sel]) st.sel = 0;
   for (const y of ['2026', '2027']) st.tax[y] = { ...d.tax[y], ...st.tax?.[y], reliefs: { ...st.tax?.[y]?.reliefs } };
   return JSON.stringify(st) !== was;

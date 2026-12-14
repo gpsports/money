@@ -149,9 +149,19 @@ function pageAccount(id) {
     <section><h2>Statements and balances</h2>${hist ? `<div class="scrollx"><table><tr><th>Date</th><th>Balance (RM)</th>${e ? '<th>Persaraan</th><th>Sejahtera</th><th>Fleksibel</th>' : ''}<th class="l">From</th><th></th></tr>${hist}</table></div>` : '<p class="muted">Nothing here yet.</p>'}</section>
     ${e ? epfCheck() : ''}
   </div><div>
-    <section><h2>Plan</h2>${e ? `<div class="two">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div><label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label><p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
+    <section><h2>Plan</h2>${e ? `<div class="two">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div><label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label>${salaryPlan()}<p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
       : `<div class="two">${field('Add each month (RM)', p + '.monthly')}<label>Starting<input type="month" data-p="${p}.start" value="${esc(a.start || '')}"></label>${field('Growth % a year', p + '.rate')}<label>Type${sel(p + '.type', TYPES)}</label></div>${field('Name', p + '.name', { text: true })}<p><button class="link bad" data-act="delacc" data-i="${i}">Remove this account</button></p>`}</section>
   </div></div>`;
+}
+// The chosen salary plan in words and year by year, with its numbers open to change.
+function salaryPlan() {
+  const sc = scenario(), i = S.scenarios.indexOf(sc), p = `scenarios.${i}`, bump = sc.bumpAfter !== '' && sc.bumpAfter != null && +sc.bump, years = [];
+  for (let y = 0; y < 40; y++) { const w = C.wageAt(sc, y * 12 + 11); if (y && w === years.at(-1)[1]) break; years.push([2027 + y, w]); }
+  const top = years.at(-1), grows = years.length > 1;
+  return `<p>Starts at ${f0(sc.start)} in January 2027${bump ? `, then ${f0(sc.bump)} after ${sc.bumpAfter} month${+sc.bumpAfter === 1 ? '' : 's'}` : ''}. ${grows ? `Goes up ${+sc.growth}% every January and stays at ${f0(top[1])} from ${top[0]}.` : 'No yearly raise.'}</p>
+    ${grows ? `<details><summary>Salary each year</summary><table>${years.map(([y, w]) => `<tr><td>${y}</td><td>${f0(w)}</td></tr>`).join('')}</table></details>` : ''}
+    <details data-keep="plan"><summary>Change this plan</summary><div class="two" style="margin-top:10px">${field('Starting salary (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}${field('Name', p + '.name', { text: true })}</div></details>
+    <p><button class="btn" data-act="addsc">Add a salary plan</button></p>`;
 }
 function epfMonths(led) {
   if (!led.length) return '<section><h2>Month by month</h2><p class="muted">Attach your KWSP member statement (Penyata Ahli) and every contribution and withdrawal is listed here.</p></section>';
@@ -390,6 +400,8 @@ function render() {
     console.error(e); document.getElementById('app').innerHTML = `<h1>This page could not open</h1><p>Your figures are still saved. Go back to an earlier version, or save a backup first.</p><p><button class="btn main" data-act="goback" data-i="0">Use the last earlier version</button> <button class="btn" data-act="export">Back up</button></p><p class="muted">${esc(e.message)}</p>`;
   }
 }
+const opened = new Set();   // panels left open stay open when a figure inside them changes
+document.addEventListener('toggle', e => { const k = e.target.dataset?.keep; if (k && e.target.isConnected) e.target.open ? opened.add(k) : opened.delete(k); }, true);
 function renderPage() {
   const v = view(), keep = document.activeElement?.dataset?.p; PLOTS = [];
   document.getElementById('side').innerHTML = `<a class="brand" href="#/overview">Money</a><button class="btn main wide" data-act="attach">Attach statement</button>
@@ -401,6 +413,7 @@ function renderPage() {
   const pages = { overview: pageOverview, accounts: pageAccounts, pay: pagePay, tax: pageTax, tools: pageTools, settings: pageSettings, calc: tabSalary, whatif: tabInvest, epf: tabEPF, car: tabCar }, t = TOOLS.find(x => x[0] === v);
   document.getElementById('app').innerHTML = `${notice ? `<p class="note warn" role="alert">${esc(notice)}</p>` : ''}${cloud.configured ? '<a href="#/settings" class="sync phone-only"></a>' : ''}` + (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : (pages[v] || pageOverview)());
   if (v === 'tools') document.querySelector('#app .list').insertAdjacentHTML('afterbegin', '<li><a href="#/tax"><span>Tax<small>Your 2026 bill and the 2027 plan</small></span></a></li>');
+  document.querySelectorAll('details[data-keep]').forEach(d => { d.open = opened.has(d.dataset.keep); });
   drawPlots(); showStatusText(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
@@ -463,7 +476,7 @@ document.addEventListener('click', async e => {
   if (a === 'delslip') { if (!confirm(`Delete ${mLabel(S.payslips[i].m)}?`)) return; S.payslips.splice(i, 1); }
   if (a === 'addwd') S.withdrawals.push({ d: today(), a: +S.settings.flexWd || 0 });
   if (a === 'delwd') S.withdrawals.splice(i, 1);
-  if (a === 'addsc') S.scenarios.push({ name: 'New scenario', start: 7000, bump: '', bumpAfter: '', growth: 10, cap: 10000 });
+  if (a === 'addsc') { S.scenarios.push({ ...scenario(), name: `My plan ${S.scenarios.length + 1}` }); S.sel = S.scenarios.length - 1; opened.add('plan'); }
   if (a === 'delsc' && S.scenarios.length > 1) { S.scenarios.splice(i, 1); S.sel = Math.min(+S.sel, S.scenarios.length - 1); }
   if (a === 'reset') { if (!confirm(`Reset all figures${cloud.state.in ? ', on every device you use' : ''}? You can undo this from Earlier versions.`)) return; replaceAll({}, 'Before a reset'); render(); return; }
   if (a === 'export') { const url = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); Object.assign(document.createElement('a'), { href: url, download: `money-planner-backup-${today()}.json` }).click(); return; }

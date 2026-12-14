@@ -1,0 +1,419 @@
+// Pages, charts, the attach sheet and events.
+
+// ---------- charts ----------
+let PLOTS = [];
+// o: { xs, label(i), axis: 'year' | 'age', series: [{ name, c, vals, w, dash, dots }], marks, stacked, h, aria }. Null values leave gaps.
+function plot(o) {
+  PLOTS.push(o);
+  const keys = o.series.filter(s => !s.quiet);
+  return `<div class="plot" data-plot="${PLOTS.length - 1}" style="height:${o.h || 280}px" tabindex="0" role="img" aria-label="${esc(o.aria)}"></div>
+    ${keys.length > 1 ? `<div class="legend">${keys.map(s => `<span><i class="${o.stacked ? 'sq' : ''}" style="background:${s.dash ? `repeating-linear-gradient(90deg,${s.c} 0 4px,transparent 4px 7px)` : s.c}"></i>${esc(s.name)}</span>`).join('')}</div>` : ''}`;
+}
+// Adapter for the calculator pages, which pass [x, y] points against age.
+const chart = (series, marks) => plot({ xs: series[0].pts.map(p => p[0]), label: i => 'Age ' + series[0].pts[i][0].toFixed(1), axis: 'age', marks, aria: 'Balance by age: ' + series.map(s => `${s.name} ends at ${f0(s.pts.at(-1)[1])}`).join('; '),
+  series: series.map(s => ({ name: s.name, c: s.c, w: s.w, vals: s.pts.map(p => p[1]) })) });
+const short = v => Math.abs(v) >= 1e6 ? +(v / 1e6).toFixed(2) + 'M' : Math.abs(v) >= 1000 ? +(v / 1000).toFixed(1) + 'k' : Math.round(v);
+function drawPlots() {
+  document.querySelectorAll('.plot').forEach(el => {
+    const o = PLOTS[+el.dataset.plot], W = el.clientWidth, H = el.clientHeight, L = 44, B = 24, T = 10, R = 12; if (!W || !o) return;
+    const n = o.xs.length, x0 = o.xs[0], x1 = o.xs[n - 1], tops = o.stacked ? o.xs.map((_, i) => sum(o.series, s => s.vals[i])) : o.series.flatMap(s => s.vals.filter(v => v != null));
+    const mx = Math.max(...tops, 1), mn = Math.min(0, ...tops), pw = 10 ** Math.floor(Math.log10(mx)), y1 = [1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10].find(k => k * pw >= mx) * pw;
+    const X = x => L + (x - x0) / (x1 - x0 || 1) * (W - L - R), Y = y => H - B - (y - mn) / (y1 - mn) * (H - B - T);
+    let g = ''; for (let i = 0; i <= 4; i++) { const v = y1 * i / 4; g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" class="gl"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${short(v)}</text>`; }
+    const span = x1 - x0, step = o.axis === 'year' && span <= 2.1 ? .25 : Math.max(1, Math.ceil(span / (W < 560 ? 5 : 10)));
+    for (let a = Math.ceil(x0 / step - 1e-6) * step; a <= x1 + 1e-6; a += step) { const x = X(a); g += `<text x="${Math.min(W - 16, Math.max(L, x))}" y="${H - 5}" text-anchor="middle">${o.axis === 'age' ? Math.round(a) : step < 1 ? MON[Math.round((a % 1) * 12) % 12] + " '" + String(Math.floor(a + 1e-6)).slice(2) : a}</text>`; }
+    for (const a of o.marks || []) if (a > x0 && a <= x1) g += `<line x1="${X(a)}" x2="${X(a)}" y1="${T}" y2="${H - B}" class="mk"/>`;
+    const path = (vals, f) => { let d = '', pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(o.xs[i]).toFixed(1) + ' ' + f(v, i).toFixed(1); pen = true; }); return d; };
+    if (o.stacked) {
+      const base = o.xs.map(() => 0);
+      for (const s of o.series) { const lo = [...base]; s.vals.forEach((v, i) => base[i] += v); g += `<path d="${path(base, v => Y(v))}${o.xs.map((_, k) => { const i = n - 1 - k; return 'L' + X(o.xs[i]).toFixed(1) + ' ' + Y(lo[i]).toFixed(1); }).join('')}Z" fill="${s.c}" stroke="#fff" stroke-width="2"/>`; }
+    } else for (const s of o.series) {
+      g += `<path d="${path(s.vals, v => Y(v))}" fill="none" stroke="${s.c}" stroke-width="${s.w || 2}" ${s.dash ? 'stroke-dasharray="5 5"' : ''} stroke-linecap="round" stroke-linejoin="round"/>`;
+      if (s.dots) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${X(o.xs[i])}" cy="${Y(v)}" r="4.5" fill="${s.c}" stroke="#fff" stroke-width="2"/>`; });
+    }
+    el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${g}<line class="xh" y1="${T}" y2="${H - B}" hidden/></svg><div class="tip" hidden></div>`;
+    const xh = el.querySelector('.xh'), tip = el.querySelector('.tip'); let at = n - 1;
+    const show = i => {
+      at = Math.max(0, Math.min(n - 1, i)); const px = X(o.xs[at]); xh.removeAttribute('hidden'); xh.setAttribute('x1', px); xh.setAttribute('x2', px);
+      const rows = o.series.filter(s => s.vals[at] != null).map(s => [s.c, s.vals[at], s.name]); if (o.stacked) rows.reverse().unshift(['', tops[at], 'Total']);
+      tip.replaceChildren(Object.assign(document.createElement('div'), { className: 'when', textContent: o.label(at) }), ...rows.map(([c, v, name]) => { const r = document.createElement('div'), k = document.createElement('i'), b = document.createElement('b'), t = document.createElement('span'); k.style.background = c || 'transparent'; b.textContent = f0(v); t.textContent = name; r.append(k, b, t); return r; }));
+      tip.hidden = false; tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, px > W / 2 ? px - tip.offsetWidth - 12 : px + 12)) + 'px';
+    };
+    const hide = () => { xh.setAttribute('hidden', ''); tip.hidden = true; };
+    el.onpointermove = e => { const v = x0 + (e.clientX - el.getBoundingClientRect().left - L) / (W - L - R) * (x1 - x0); let b = 0; o.xs.forEach((x, i) => { if (Math.abs(x - v) < Math.abs(o.xs[b] - v)) b = i; }); show(b); };
+    el.onpointerleave = hide; el.onblur = hide; el.onfocus = () => { if (el.matches(':focus-visible')) show(at); };
+    el.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(at + d * (e.shiftKey ? 12 : 1)); } if (e.key === 'Escape') hide(); };
+  });
+}
+
+// ---------- accounts over time ----------
+const monthsTo = age => { const [y, m] = dobOf().split('-').map(Number), [ty, tm] = today().split('-').map(Number); return (y + age - ty) * 12 + m - tm; };
+const HORIZONS = [['1', '1 year'], ['5', '5 years'], ['10', '10 years'], ['20', '20 years'], ['age55', 'Age 55'], ['age60', 'Age 60']];
+const horizonMonths = () => S.horizon.startsWith('age') ? Math.max(1, monthsTo(+S.horizon.slice(3))) : +S.horizon * 12;
+const horizonPick = () => `<div class="seg" role="group" aria-label="How far ahead">${HORIZONS.map(([k, t]) => `<button data-set="horizon" data-v="${k}" aria-pressed="${S.horizon === k}">${t}</button>`).join('')}</div>`;
+const scenario = () => S.scenarios[S.sel] || S.scenarios[0];
+function seriesOf(acc, months) {
+  const from = today(), [fy, fm] = from.split('-').map(Number);
+  if (acc.type !== 'epf') return C.projectAccount(acc, from, months);
+  const by = Object.fromEntries(runEPF(scenario(), 75).rows.map(r => [r.y * 12 + r.mo, r.bal]));
+  let last = C.latestBalance(acc, from)?.v || 0; const vals = [last];
+  for (let i = 1; i <= months; i++) vals.push(last = by[fy * 12 + fm - 1 + i] ?? last);
+  return vals;
+}
+const atMonth = i => { const [y, m] = today().split('-').map(Number), k = m - 1 + i; return `${MON[k % 12]} ${y + Math.floor(k / 12)}`; };
+const dec = d => { const [y, m, dd] = d.split('-').map(Number); return y + (m - 1) / 12 + (dd - 1) / 372; };
+const monthX = i => { const [y, m] = today().split('-').map(Number); return i ? y + (m + i) / 12 : dec(today()); };   // end of the i-th month ahead
+const niceDate = d => { const [y, m, dd] = d.split('-').map(Number); return `${dd} ${MON[m - 1]} ${y}`; };
+const thin = N => [...Array(N + 1).keys()].filter(i => i % (N > 72 ? 3 : 1) === 0 || i === N);
+const realNow = (v, months) => v / Math.pow(1 + (+S.settings.inflation || 0) / 100, months / 12);
+
+// ---------- overview ----------
+function todo() {
+  const t = today(), list = [], [y, m] = t.split('-').map(Number), have = S.payslips.filter(r => !r.est).map(r => r.m).sort(), prev = iso(new Date(y, m - 2, 1)).slice(0, 7);
+  if (S.payslips.length) for (let [yy, mm] = (have[0] || prev).split('-').map(Number); `${yy}-${String(mm).padStart(2, '0')}` <= prev; mm === 12 ? (yy++, mm = 1) : mm++) {
+    const ym = `${yy}-${String(mm).padStart(2, '0')}`, r = S.payslips.find(x => x.m === ym); if (!r || r.est) list.push([`${mLabel(ym)} payslip is missing`, 'Attach it to keep your income and EPF right.', '']);
+  }
+  for (const a of S.accounts) {
+    const b = C.latestBalance(a, t), plan = a.balances.find(x => x.d > t);
+    if (!b) list.push([`${a.name} has no balance yet`, plan ? `It counts as RM0 today. Your plan of ${f0(plan.v)} starts ${niceDate(plan.d)}.` : 'It counts as RM0 until you add one.', a.id]);
+    else if ((new Date(t) - new Date(b.d)) / 864e5 > 35) list.push([`${a.name} is out of date`, `Last balance: ${niceDate(b.d)}.`, a.id]);
+  }
+  return list;
+}
+function goalPanel() {
+  const g = S.goal, sav = S.accounts.filter(x => x.type === 'savings'), now = sum(sav, x => C.latestBalance(x, today())?.v || 0), T = +g.amount || 0;
+  let msg = '<p class="muted">Set an amount and a month to see if your deposits get you there.</p>';
+  if (T > 0 && !sav.length) msg = '<p class="muted">Add a savings account first.</p>';
+  if (T > 0 && sav.length) {
+    const long = sav.map(x => C.projectAccount(x, today(), 480)), hit = long[0].findIndex((_, i) => long.reduce((t, v) => t + v[i], 0) >= T), pct = Math.min(100, 100 * now / T);
+    msg = `<div class="bar" role="img" aria-label="${pct.toFixed(0)}% saved"><i style="width:${pct}%"></i></div><p>${fmt(now)} of ${f0(T)} saved. ${hit === 0 ? '<b class="good">Target reached.</b>' : hit > 0 ? `You get there in <b>${atMonth(hit)}</b> at this pace.` : 'This pace does not reach it within 40 years.'}</p>`;
+    if (g.date && hit !== 0) {
+      const [ty, tm] = g.date.split('-').map(Number), [y, m] = today().split('-').map(Number), n = (ty - y) * 12 + tm - m, others = n > 0 ? sum(sav.slice(1), x => C.projectAccount(x, today(), n).at(-1)) : 0;
+      const raw = n > 0 ? C.neededMonthly(sav[0], today(), n, T - others) : null, need = raw == null ? null : Math.ceil(raw * 100) / 100, have = +sav[0].monthly || 0;
+      msg += need == null ? '<p class="bad">That month leaves no time to save.</p>' : `<p>For ${mLabel(g.date)} you need <b>${fmt(need)} a month</b> in ${esc(sav[0].name)}. You plan ${fmt(have)}: <b class="${have >= need ? 'good' : 'bad'}">${have >= need ? 'enough' : fmt(need - have) + ' short'}</b>.</p>`;
+    }
+  }
+  return `<section><h2>Savings target</h2><div class="two">${field('Target (RM)', 'goal.amount', { attr: 'min="0" placeholder="50000"' })}<label>By<input type="month" data-p="goal.date" value="${esc(g.date)}"></label></div>${msg}</section>`;
+}
+const welcome = () => `<h1>See all your money in one place</h1><p>EPF, investments, savings and pay: what you have now, and what it could grow to.</p>
+  <ul class="list start"><li><button data-act="attach"><span>Attach a statement or payslip<small>PDF, CSV or picture. The app finds the figures and you check them.</small></span></button></li>
+    <li><button data-act="import"><span>Restore a backup<small>Bring your figures over from another device.</small></span></button></li>
+    <li><a href="#/accounts"><span>Type your balances<small>Open an account and enter what it holds today.</small></span></a></li></ul>
+  <section><h2>Your date of birth</h2><label style="max-width:240px">Used for the age 55 and 60 forecasts<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label></section>
+  <p class="muted">Everything you add stays in this browser. Nothing is uploaded, and there is no account to create.</p>`;
+function pageOverview() {
+  if (isEmpty()) return welcome();
+  const N = horizonMonths(), ser = S.accounts.map(a => ({ a, v: seriesOf(a, N), y1: seriesOf(a, 12)[12] })), tot = i => sum(ser, x => x.v[i]), ix = thin(N), list = todo(), blank = S.accounts.filter(a => !C.latestBalance(a, today())).length;
+  return `
+  <header class="top"><div><p class="lbl">Net worth today</p><p class="fig">${fmt(tot(0))}</p>${blank ? `<p class="muted">${blank} of ${S.accounts.length} accounts have no balance yet, so this is not the full picture.</p>` : ''}</div>
+    <div class="then"><p class="lbl">${atMonth(N)}, if your plan holds</p><p class="fig2">${f0(tot(N))}</p><p class="muted">${f0(realNow(tot(N), N))} in today's money</p></div></header>
+  ${horizonPick()}
+  ${plot({ xs: ix.map(monthX), label: i => ix[i] ? 'End of ' + atMonth(ix[i]) : 'Today', axis: 'year', stacked: true, h: 300, aria: `Forecast by account, from ${f0(tot(0))} today to ${f0(tot(N))} in ${atMonth(N)}`, series: ser.map(x => ({ name: x.a.name, c: colorOf(x.a), vals: ix.map(i => x.v[i]) })) })}
+  <div class="cols"><div>
+    <section><h2>Where it sits</h2><div class="scrollx"><table class="rows"><tr><th>Account</th><th>Today</th><th>In a year</th><th>${atMonth(N)}</th></tr>
+      ${ser.map(x => { const b = C.latestBalance(x.a, today()); return `<tr><td><a href="#/acc/${esc(x.a.id)}"><i class="dot" style="background:${colorOf(x.a)}"></i>${esc(x.a.name)}</a><small>${b ? niceDate(b.d) : 'No balance yet'}</small></td><td><b>${fmt(x.v[0])}</b></td><td>${f0(x.y1)}</td><td>${f0(x.v[N])}</td></tr>`; }).join('')}
+      <tr class="tot"><td>Total</td><td>${fmt(tot(0))}</td><td>${f0(sum(ser, 'y1'))}</td><td>${f0(tot(N))}</td></tr></table></div>
+      <p class="muted">Forecasts are estimates from the growth rates and deposits you set on each account. EPF follows the "${esc(scenario().name)}" salary plan and is mostly locked until 55.</p></section>
+  </div><div>
+    ${list.length ? `<section><h2>Needs you</h2><ul class="todo">${list.map(([t, d, id]) => `<li><div><b>${esc(t)}</b><small>${esc(d)}</small></div><button class="btn" data-act="attach" data-acc="${esc(id)}">Attach</button></li>`).join('')}</ul></section>` : '<section><h2>Up to date</h2><p class="muted">Every payslip and balance is current.</p></section>'}
+    ${goalPanel()}
+  </div></div>`;
+}
+
+// ---------- one account ----------
+const TYPES = [['invest', 'Investment'], ['savings', 'Savings (daily interest)'], ['cash', 'Cash or bank account']];
+function pageAccount(id) {
+  const i = S.accounts.findIndex(a => a.id === id), a = S.accounts[i]; if (!a) return pageAccounts();
+  const e = a.type === 'epf', b = C.latestBalance(a, today()), N = horizonMonths(), v = seriesOf(a, N), ix = thin(N), p = `accounts.${i}`;
+  const past = a.balances.filter(x => x.d <= today()).sort((x, y) => x.d.localeCompare(y.d)), prev = past.at(-2), c = colorOf(a);
+  const xs = [...past.map(x => dec(x.d)), ...ix.slice(1).map(monthX)], pn = past.length;
+  const hist = a.balances.map((x, j) => [x, j]).sort(([x], [y]) => y.d.localeCompare(x.d)).map(([x, j]) => `<tr><td class="nw">${niceDate(x.d)}${x.d > today() ? ' <span class="tag">Plan</span>' : ''}</td><td><b>${n2(x.v)}</b>${x.orig ? `<small>${esc(x.orig.cur)} ${n2(x.orig.amt)} at ${x.orig.fx}</small>` : ''}</td>
+    ${e ? `<td>${x.p != null ? n2(x.p) : ''}</td><td>${x.s != null ? n2(x.s) : ''}</td><td>${x.f != null ? n2(x.f) : ''}</td>` : ''}<td class="l">${x.fileId ? `<button class="link" data-act="openfile" data-id="${esc(x.fileId)}">${esc(x.src)}</button>` : esc(x.src || 'Typed')}${x.est ? '<small>split estimated</small>' : ''}</td>
+    <td><button class="x" data-act="delbal" data-i="${i}" data-j="${j}" aria-label="Delete the ${niceDate(x.d)} balance">✕</button></td></tr>`).join('');
+  return `
+  <header class="top"><div><p class="lbl"><i class="dot" style="background:${c}"></i>${esc(a.name)}</p><p class="fig">${b ? fmt(b.v) : 'No balance yet'}</p>
+      <p class="muted">${b ? niceDate(b.d) : 'Attach a statement or type today\'s balance.'}${prev ? `. ${b.v >= prev.v ? 'Up' : 'Down'} ${fmt(Math.abs(b.v - prev.v))} since ${niceDate(prev.d)}` : ''}${b?.p != null ? `. Persaraan ${f0(b.p)}, Sejahtera ${f0(b.s)}, Fleksibel ${f0(b.f)}` : ''}</p></div>
+    <div class="then"><p class="lbl">${atMonth(N)}, if your plan holds</p><p class="fig2">${f0(v[N])}</p><p class="muted">${f0(realNow(v[N], N))} in today's money</p></div></header>
+  <p class="acts"><button class="btn main" data-act="attach" data-acc="${esc(a.id)}">Attach statement</button> <button class="btn" data-act="typebal">Type a balance</button></p>
+  <form data-bal="${i}" class="typebal" hidden><label>Date<input type="date" name="d" value="${today()}" required></label>
+    ${e ? '<label>Total (RM)<input type="number" step="0.01" min="0" name="v"></label><span class="or">or</span><label>Persaraan<input type="number" step="0.01" min="0" name="p"></label><label>Sejahtera<input type="number" step="0.01" min="0" name="s"></label><label>Fleksibel<input type="number" step="0.01" min="0" name="f"></label>' : '<label>Balance (RM)<input type="number" step="0.01" name="v" required></label>'}
+    <button class="btn main">Save</button>${e ? '' : '<p class="muted">A future date is kept as a plan and joins the forecast from that month.</p>'}</form>
+  ${horizonPick()}
+  ${plot({ xs: xs.length > 1 ? xs : [monthX(0), ...xs], axis: 'year', h: 260, aria: `${a.name}: ${past.length} recorded balances, then a forecast to ${f0(v[N])} in ${atMonth(N)}`, label: k => { const q = xs.length > 1 ? k : k - 1; return q < pn ? (past[q] ? 'Recorded ' + niceDate(past[q].d) : 'Today') : 'Forecast, end of ' + atMonth(ix[q - pn + 1]); },
+    series: [{ name: 'Recorded', c, dots: true, vals: [...past.map(x => x.v), ...ix.slice(1).map(() => null)] }, { name: 'Forecast', c, dash: true, vals: [...past.map((x, k) => k === pn - 1 ? x.v : null), ...ix.slice(1).map(k => v[k])] }] })}
+  <div class="cols"><div>
+    <section><h2>Statements and balances</h2>${hist ? `<div class="scrollx"><table><tr><th>Date</th><th>Balance (RM)</th>${e ? '<th>Persaraan</th><th>Sejahtera</th><th>Fleksibel</th>' : ''}<th class="l">From</th><th></th></tr>${hist}</table></div>` : '<p class="muted">Nothing here yet.</p>'}</section>
+    ${e ? epfCheck() : ''}
+  </div><div>
+    <section><h2>Plan</h2>${e ? `<div class="two">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div><label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label><p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
+      : `<div class="two">${field('Add each month (RM)', p + '.monthly')}<label>Starting<input type="month" data-p="${p}.start" value="${esc(a.start || '')}"></label>${field('Growth % a year', p + '.rate')}<label>Type${sel(p + '.type', TYPES)}</label></div>${field('Name', p + '.name', { text: true })}<p><button class="link bad" data-act="delacc" data-i="${i}">Remove this account</button></p>`}</section>
+  </div></div>`;
+}
+function epfCheck() {
+  const rec = C.latestBalance(epfAcc(), today()); if (!rec) return '';
+  const { rows, contrib, wd } = epfCredited(S, rec), want = r2(contrib - wd), diff = r2(rec.v - want), ok = Math.abs(diff) < 1;
+  const wrong = (rec.paid || []).map(x => [x, S.payslips.find(r => r.m === x.m)]).filter(([x, r]) => !r || Math.abs(+r.erEpf - x.er) > .005 || Math.abs(+r.eeEpf - x.ee) > .005);
+  return `<section><h2>Does it match your payslips?</h2><p>${ok ? '<b class="good">Yes, to the ringgit.</b>' : `<b class="bad">${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than your payslips explain.</b> ${diff > 0 ? 'A yearly dividend, or savings from before your first payslip here, would do this.' : 'Check for a withdrawal not listed below, or a month your employer has not paid in.'}`}</p>${rec.paid ? `<p>${wrong.length ? `<b class="bad">${wrong.length} of ${rec.paid.length} contributions differ from your payslips:</b> ${wrong.map(([x, r]) => `${mLabel(x.m)} wage, EPF has ${n2(x.er + x.ee)}, payslip ${r ? n2(+r.erEpf + +r.eeEpf) : 'missing'}`).join('; ')}.` : `All ${rec.paid.length} contributions on the statement match your payslips, yours and your employer's.`}</p>` : ''}
+    <table><tr><td>Contributions from ${rows.length} payslips, paid in by ${niceDate(rec.d)}</td><td>${fmt(contrib)}</td></tr><tr><td>Withdrawals</td><td>${fmt(-wd)}</td></tr><tr class="tot"><td>Expected</td><td>${fmt(want)}</td></tr></table>
+    <details><summary>Withdrawals (${S.withdrawals.length})</summary><table>${S.withdrawals.map((w, i) => `<tr><td><input type="date" data-p="withdrawals.${i}.d" value="${esc(w.d)}" aria-label="Withdrawal date"></td><td>${inp(`withdrawals.${i}.a`, { attr: 'aria-label="Withdrawal amount"' })}</td><td><button class="x" data-act="delwd" data-i="${i}" aria-label="Delete withdrawal">✕</button></td></tr>`).join('')}</table><p><button class="btn" data-act="addwd">Add a withdrawal</button></p></details></section>`;
+}
+const pageAccounts = () => `<h1>Accounts</h1><ul class="list">${S.accounts.map(a => { const b = C.latestBalance(a, today()); return `<li><a href="#/acc/${esc(a.id)}"><i class="dot" style="background:${colorOf(a)}"></i><span>${esc(a.name)}<small>${b ? niceDate(b.d) : 'No balance yet'}</small></span><b>${fmt(b?.v || 0)}</b></a></li>`; }).join('')}</ul><p><button class="btn" data-act="addacc">Add an account</button></p>`;
+
+// ---------- pay ----------
+const SLIP_KEYS = { basic: 'Basic', claims: 'Claims', other: 'Bonus or allowance', eeEpf: 'EPF', eeSocso: 'SOCSO', eeEis: 'EIS', skbbk: 'SKBBK (LINDUNG 24)', pcb: 'Income tax (PCB)', otherDed: 'Other deduction', erEpf: 'EPF', erSocso: 'SOCSO', erEis: 'EIS', hrdf: 'HRDF' };
+function pagePay() {
+  const years = [...new Set(S.payslips.map(r => r.m.slice(0, 4)))].sort(), all = [...S.payslips].sort((a, b) => b.m.localeCompare(a.m));
+  if (!years.includes(S.slYear)) S.slYear = years.at(-1) || today().slice(0, 4);
+  const rows = all.filter(r => r.m.startsWith(S.slYear)), r = rows.find(x => x.m === S.month) || rows.find(x => !x.est) || rows[0];
+  if (!r) return `<h1>Pay</h1><p class="muted">Attach your first payslip to start.</p><p><button class="btn main" data-act="attach">Attach payslips</button></p>`;
+  const i = S.payslips.indexOf(r), earn = +r.basic + +r.claims + +(r.other || 0), net = slipNet(r), line = k => `<tr><td>${SLIP_KEYS[k]}</td><td>${inp(`payslips.${i}.${k}`, { attr: `aria-label="${SLIP_KEYS[k]}"` })}</td></tr>`;
+  const parts = [['Take-home', net, '#0b5d46'], ['Your EPF', +r.eeEpf, '#257de0'], ['Income tax', +r.pcb, '#f47230'], ['SOCSO, EIS, SKBBK' + (+r.otherDed ? ', other' : ''), +r.eeSocso + +r.eeEis + +r.skbbk + +(r.otherDed || 0), '#8a8f8c']].filter(p => p[1] > 0);
+  const last = [...rows].reverse().filter(x => x.ytd).at(-1), got = last ? sum(rows.filter(x => x.m <= last.m), x => +x.basic + +x.claims + +(x.other || 0)) : 0, gap = last ? r2(got - last.ytd.gross) : 0;
+  return `
+  <header class="top"><div><p class="lbl">Take-home, ${mLabel(r.m)}${r.est ? ' <span class="tag">Estimate</span>' : ''}</p><p class="fig">${fmt(net)}</p><p class="muted">from ${fmt(earn)} earned</p></div>
+    <div class="then"><p class="lbl">Take-home in ${S.slYear}</p><p class="fig2">${fmt(sum(rows, slipNet))}</p><p class="muted">${rows.length} months${rows.some(x => x.est) ? ` (${rows.filter(x => x.est).length} estimated)` : ''}, ${fmt(sum(rows, 'pcb'))} tax, ${fmt(sum(rows, x => +x.eeEpf + +x.erEpf))} into EPF</p></div></header>
+  <div class="split" role="img" aria-label="${parts.map(p => `${p[0]} ${fmt(p[1])}`).join(', ')}">${parts.map(p => `<i style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
+  <div class="legend">${parts.map(p => `<span><i class="sq" style="background:${p[2]}"></i>${p[0]} <b>${fmt(p[1])}</b> ${(100 * p[1] / earn).toFixed(0)}%</span>`).join('')}</div>
+  <div class="cols pay"><div><section><h2>Months ${years.length > 1 ? sel('slYear', years.map(y => [y, y])) : S.slYear}</h2>
+      <ul class="list months">${rows.map(x => `<li><button data-set="month" data-v="${x.m}" aria-pressed="${x === r}"><span>${mLabel(x.m)}<small>${x.est ? 'Estimate' : x.src ? 'From payslip' : 'Typed'}</small></span><b>${n2(slipNet(x))}</b></button></li>`).join('')}</ul>
+      <p><button class="btn main" data-act="attach">Attach payslips</button> <button class="btn" data-act="addslip">Add a month by hand</button></p>
+      ${last ? `<p class="${Math.abs(gap) < .01 ? 'good' : 'bad'}">${Math.abs(gap) < .01 ? `Complete: matches the ${fmt(last.ytd.gross)} year-to-date on your ${mLabel(last.m)} payslip.` : `${fmt(Math.abs(gap))} ${gap < 0 ? 'missing' : 'too much'} against the year-to-date on your ${mLabel(last.m)} payslip. Check for a missing month.`}</p>` : '<p class="muted">Attach a payslip to check these months against its year-to-date total.</p>'}</section></div>
+    <div><section><h2>${mLabel(r.m)} payslip</h2><table class="slip"><tr><th colspan="2">Earned</th></tr>${['basic', 'claims', 'other'].map(line).join('')}<tr><th colspan="2">Taken off</th></tr>${['eeEpf', 'eeSocso', 'eeEis', 'skbbk', 'pcb', 'otherDed'].map(line).join('')}
+      <tr class="tot"><td>Take-home</td><td>${n2(net)}</td></tr><tr><th colspan="2">Paid by your employer on top</th></tr>${['erEpf', 'erSocso', 'erEis', 'hrdf'].map(line).join('')}</table>
+      <p>${r.fileId ? `<button class="link" data-act="openfile" data-id="${esc(r.fileId)}">Open ${esc(r.src)}</button> · ` : ''}<label class="inline"><input type="checkbox" data-p="payslips.${i}.est" ${r.est ? 'checked' : ''}> This is an estimate</label> · <button class="link bad" data-act="delslip" data-i="${i}">Delete month</button></p></section></div></div>`;
+}
+
+// ---------- tax and tools ----------
+function pageTax() {
+  const y = S.taxYear, pick = `<h1>Tax</h1><div class="seg" role="group" aria-label="Tax year">${['2026', '2027'].map(k => `<button data-set="taxYear" data-v="${k}" aria-pressed="${y === k}">${k}${k === '2027' ? ' plan' : ''}</button>`).join('')}</div>`;
+  if (y === '2027') return pick + tab2027();
+  const r = S.payslips.filter(x => x.m.startsWith('2026')), base = { gross: sum(r, 'basic') + sum(r, 'other'), ee: sum(r, 'eeEpf'), so: sum(r, 'eeSocso'), ei: sum(r, 'eeEis'), pcb: sum(r, 'pcb'), sk: sum(r, 'skbbk') }, est = r.filter(x => x.est).length;
+  return pick + `<div class="card"><h2>Your 2026 tax</h2><p class="muted">From your ${r.length} payslips${est ? `, ${est} of them an estimate` : ''}. Fill in the reliefs you can prove and the bill updates. An estimate: LHDN or your tax agent has the final word.</p>${taxPanel('2026', base)}</div>`;
+}
+const TOOLS = [['epf', 'EPF to 55 and 60', 'Every salary plan side by side, year by year'], ['calc', 'Salary calculator', 'Any gross pay to take-home, with tax'], ['whatif', 'Invest and save what-if', 'Try amounts without touching your accounts'], ['car', 'Car I can afford', 'Loan length, down payment and instalment']];
+const pageTools = () => `<h1>Tools</h1><ul class="list">${TOOLS.map(([k, t, d]) => `<li><a href="#/${k}"><span>${t}<small>${d}</small></span></a></li>`).join('')}<li><a href="#/settings"><span>Settings and backup<small>Your details, back up, restore</small></span></a></li></ul>`;
+const pageSettings = () => `<h1>Settings and backup</h1><section><h2>Your details</h2><div class="two"><label>Date of birth<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label>${field('Inflation % (for today\'s money)', 'settings.inflation')}</div></section>
+  <section><h2>Backup</h2><p class="muted">Everything lives in this browser only. A backup file holds all your figures; attached statement files are not in it, so keep the originals.</p><p><button class="btn main" data-act="export">Back up</button> <button class="btn" data-act="import">Restore a backup</button></p></section>
+  <section><h2>Start over</h2><p><button class="link bad" data-act="reset">Reset all figures</button></p></section>`;
+
+// ---------- statement files (kept in this browser) ----------
+const filesDb = () => new Promise((ok, no) => { const r = indexedDB.open('money-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+async function keepFile(file) {
+  try { const db = await filesDb(), id = 'f' + Date.now() + Math.random().toString(36).slice(2, 7); await new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(file, id); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); return id; } catch { return undefined; }   // the figures still save without the file
+}
+async function openFile(id) {
+  const w = open('', '_blank'), f = await filesDb().then(db => new Promise(ok => { const r = db.transaction('files').objectStore('files').get(id); r.onsuccess = () => ok(r.result); r.onerror = () => ok(); })).catch(() => {});
+  if (f && w) w.location = URL.createObjectURL(f); else { w?.close(); alert('That file is not in this browser. The figures are still saved.'); }
+}
+
+// ---------- attach ----------
+let Q = null;   // { items, i, saved }
+const dlg = () => document.getElementById('sheet');
+function pickFiles(acc) { const f = Object.assign(document.createElement('input'), { type: 'file', accept: '.pdf,.csv,.txt,image/*', multiple: true }); f.onchange = () => take([...f.files], acc); f.click(); }
+async function readAny(f) {
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return readPdf(f);
+  if (f.type.startsWith('image/')) return { kind: 'image', cells: [], text: '' };
+  if (/\.(csv|txt)$/i.test(f.name) || f.type.startsWith('text/')) return readTable(await f.text());
+  throw new Error('This type of file cannot be read. Use a PDF, CSV or picture. For Excel, save it as CSV first.');
+}
+async function take(files, acc) {
+  if (!files.length) return;
+  Q = { items: [], i: 0, saved: [] }; dlg().innerHTML = '<p class="wait" role="status">Reading…</p>'; if (!dlg().open) dlg().showModal();
+  const slips = [], docs = [];
+  for (const f of files) {
+    try {
+      const d = await readAny(f);
+      if (/Earnings\/Reimbursements|pay\s?slip|slip gaji/i.test(d.text)) slips.push({ file: f, ...parsePayslip(d.text) });
+      else docs.push(prepare({ ...d, file: f }, acc));
+    } catch (e) { docs.push({ kind: 'bad', file: f, error: /password/i.test(e.name + e.message) || /destroyed/i.test(e.message) ? 'This PDF is locked and was not opened.' : /Invalid PDF/i.test(e.message) ? 'This file is damaged or not really a PDF.' : e.message }); }
+  }
+  if (!Q) return;   // closed while reading
+  if (slips.length) Q.items.push({ kind: 'slips', list: slips });
+  Q.items.push(...docs); showItem();
+}
+function prepare(d, acc) {
+  const t = d.text; d.found = findAmounts(d.cells); d.kwsp = parseKwsp(d.cells); d.date = d.kwsp?.d || findDate(t, today()) || (d.kind === 'image' ? today() : ''); d.cur = findCurrency(t); d.val = {}; d.pick = {};
+  const named = S.accounts.find(a => a.type !== 'epf' && a.name.split(/\s+/).some(w => w.length > 3 && !/^(savings?|investment|portfolio|account|cash|bank)$/i.test(w) && (t + d.file.name).toLowerCase().includes(w.toLowerCase())));
+  const broker = /net asset value|securities|unit trust|portfolio|brokerage|interactive brokers/i.test(t) && S.accounts.find(a => a.type === 'invest');
+  d.acc = (/Persaraan|KWSP|i-Akaun|Employees Provident Fund/i.test(t + d.file.name) ? epfAcc().id : named?.id) || (acc && S.accounts.some(a => a.id === acc) ? acc : broker ? broker.id : S.accounts[0].id);
+  return fillFrom(d);
+}
+// Uses the figures picked last time for this account; otherwise only a clearly named total.
+function fillFrom(d) {
+  const a = S.accounts.find(x => x.id === d.acc), set = (k, hit) => { if (hit) { d.val[k] = hit.v; d.pick[k] = hit.key; } }, L = a?.learn || {};
+  d.val = {}; d.pick = {}; d.again = false; d.fx = a?.fx || '';
+  if (a?.type === 'epf' && d.kwsp) { for (const [k, re] of [['p', /persaraan/i], ['s', /sejahtera/i], ['f', /fleksibel/i]]) { d.val[k] = d.kwsp[k]; d.pick[k] = d.found.find(x => re.test(x.label) && x.v === d.kwsp[k])?.key; } }
+  else if (a?.type === 'epf') { const by = re => d.found.find(x => re.test(x.label) && x.v > 0); set('p', d.found.find(x => x.key === L.p) || by(/persaraan|retirement/i)); set('s', d.found.find(x => x.key === L.s) || by(/sejahtera|well-?being/i)); set('f', d.found.find(x => x.key === L.f) || by(/fleksibel|flexible/i));
+    if (['p', 's', 'f'].some(k => d.val[k] == null)) { for (const k of ['p', 's', 'f']) { delete d.val[k]; delete d.pick[k]; } } }
+  const same = d.found.find(x => x.key === L.v), best = d.found[0]?.score >= 3 ? d.found[0] : null;
+  if (same) d.again = true;
+  if (d.val.p == null) set('v', same || best); else d.val.v = r2(d.val.p + d.val.s + d.val.f);
+  return d;
+}
+const isEpf = d => S.accounts.find(a => a.id === d.acc)?.type === 'epf';
+function showItem() {
+  const it = Q.items[Q.i], n = Q.items.length; if (!it) return finish();
+  const head = t => `<div class="sh"><h2 id="sheet-t">${t}</h2><span class="muted">${n > 1 ? `${Q.i + 1} of ${n}` : ''}</span><button class="x" data-act="closesheet" aria-label="Close">✕</button></div>`;
+  if (it.kind === 'slips') {
+    const ok = it.list.filter(x => !x.issues.length).length;
+    dlg().innerHTML = head('Payslips') + `<div class="scrollx"><table><tr><th>Month</th><th>Earned</th><th>Take-home</th><th class="l">Check</th></tr>${it.list.map(x => {
+      const old = S.payslips.find(r => r.m === x.row.m), diff = old ? Object.entries(SLIP_KEYS).filter(([k]) => Math.abs((+old[k] || 0) - x.row[k]) > .005).map(([k, l]) => `${l} ${n2(old[k])} → ${n2(x.row[k])}`) : [];
+      return `<tr><td>${x.row.m ? mLabel(x.row.m) : 'Unknown'}<small>${esc(x.file.name)}</small></td><td>${n2(x.row.basic + x.row.claims + x.row.other)}</td><td><b>${n2(slipNet(x.row))}</b></td><td class="l wrap">${x.issues.length ? `<span class="bad">Will not be saved. ${esc(x.issues.join('; '))}</span>` : `<span class="good">Adds up.</span> ${!old ? 'New month.' : diff.length ? `${old.est ? 'Replaces your estimate' : 'Changes what you saved'}: ${esc(diff.join('; '))}` : old.est ? 'Confirms your estimate.' : 'Same as saved.'}${x.extra.length ? ` Also found: ${esc(x.extra.join(', '))}.` : ''}`}</td></tr>`; }).join('')}</table></div>
+      <div class="sf">${ok ? `<button class="btn main" data-act="saveslips">Save ${ok} payslip${ok > 1 ? 's' : ''}</button>` : ''}<button class="btn" data-act="skip">${ok ? 'Skip' : 'Close'}</button></div>`;
+    return;
+  }
+  if (it.kind === 'bad') { dlg().innerHTML = head('Could not read this file') + `<p><b>${esc(it.file.name)}</b></p><p>${esc(it.error)}</p><div class="sf"><button class="btn" data-act="skip">Continue</button></div>`; return; }
+  const e = isEpf(it), fields = e ? [['v', 'Total'], ['p', 'Persaraan'], ['s', 'Sejahtera'], ['f', 'Fleksibel']] : [['v', 'Balance']]; it.focus ??= 'v';
+  dlg().innerHTML = head(esc(it.file.name)) + `<div class="doc"><div class="paper" id="paper"></div>
+    <form class="read" data-read><label>Account<select name="acc">${S.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === it.acc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}<option value="new" ${it.acc === 'new' ? 'selected' : ''}>New account…</option></select></label>
+      ${it.acc === 'new' ? `<div class="two"><label>Name<input name="newname" value="${esc(it.newname || '')}" required></label><label>Type<select name="newtype">${TYPES.map(([k, t]) => `<option value="${k}" ${it.newtype === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>` : ''}
+      <div class="two"><label>Balance date<input type="date" name="date" value="${esc(it.date)}" required></label><label>Currency<select name="cur">${['MYR', 'USD', 'SGD'].map(c => `<option ${c === it.cur ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
+      ${it.cur !== 'MYR' ? `<label>1 ${it.cur} in RM${it.fx ? ' (last rate used, please check)' : ''}<input type="number" step="any" min="0" name="fx" value="${esc(it.fx)}" required placeholder="Today's rate"></label>` : ''}
+      ${fields.map(([k, t]) => `<label>${t}<input type="number" step="0.01" name="${k}" value="${it.val[k] ?? ''}"></label>`).join('')}
+      <p class="hint">${it.kwsp && e ? `KWSP member statement. Saving also records its ${it.kwsp.paid.length} contributions and ${it.kwsp.withdrawals.length} withdrawals.` : it.kind === 'image' ? 'Pictures cannot be read automatically yet. Type the figures you see, or copy the text out of the picture and paste it below.' : it.again ? 'Read the same way as last time.' : it.found.length ? (e ? 'Click a box, then the matching figure on the statement.' : 'Wrong figure? Click the right one on the statement. It is remembered for next time.') : 'No figures could be read. Type them in, or paste the text below.'}</p>
+      ${it.kind !== 'table' && (it.kind === 'image' || !it.found.length) ? '<label>Pasted text<textarea name="paste" rows="3"></textarea></label>' : ''}
+      <p class="cmp" role="status"></p><div class="sf"><button class="btn main">Save</button><button type="button" class="btn" data-act="skip">Skip</button></div></form></div>`;
+  drawPaper(it); syncDoc(it);
+}
+// The statement itself, with every figure on it clickable.
+function drawPaper(d) {
+  const box = document.getElementById('paper'), btn = a => `<button type="button" class="amt" data-key="${esc(a.key)}" title="${esc(a.label)}">`;
+  if (d.kind === 'image') { box.innerHTML = '<img alt="Your statement">'; box.firstChild.src = d.url ??= URL.createObjectURL(d.file); return; }
+  if (d.kind === 'table') {
+    const rows = {}; for (const c of d.cells) (rows[c.y] ??= []).push(c);
+    box.innerHTML = `<table>${Object.values(rows).slice(0, 500).map(r => `<tr>${r.map(c => { const a = d.found.find(x => x.cell === c); return `<td class="l">${a ? btn(a) + esc(c.s) + '</button>' : esc(c.s)}</td>`; }).join('')}</tr>`).join('')}</table>`; return;
+  }
+  box.innerHTML = d.pages.map((p, i) => `<div class="pg" data-pg="${i}" style="aspect-ratio:${p.w}/${p.h}"><canvas></canvas>${d.found.filter(a => a.cell.page === i).map(a => `${btn(a).replace('<button', `<button aria-label="${esc((a.label || 'Figure') + ' ' + n2(a.v))}" style="left:${100 * (a.cell.x - 3) / p.w}%;top:${100 * (a.cell.y - 2) / p.h}%;width:${100 * (a.cell.w + 6) / p.w}%;height:${100 * (a.cell.h + 6) / p.h}%"`)}</button>`).join('')}</div>`).join('');
+  const io = new IntersectionObserver(es => es.forEach(async x => {
+    if (!x.isIntersecting) return; io.unobserve(x.target);
+    const p = d.pages[+x.target.dataset.pg], c = x.target.querySelector('canvas'), vp = p.page.getViewport({ scale: x.target.clientWidth / p.w * Math.min(2, devicePixelRatio || 1) });
+    c.width = vp.width; c.height = vp.height; await p.page.render({ canvas: c, viewport: vp }).promise.catch(() => {});
+  }), { root: box, rootMargin: '200px' });
+  box.querySelectorAll('.pg').forEach(x => io.observe(x));
+}
+// Keeps the boxes, the highlighted figures and the comparison line in step without redrawing the page.
+function syncDoc(d) {
+  const f = dlg().querySelector('form'); if (!f) return;
+  for (const k of ['v', 'p', 's', 'f']) { const el = f.elements[k]; if (!el) continue; if (document.activeElement !== el || d.clicked) el.value = d.val[k] ?? ''; el.closest('label').classList.toggle('aim', d.focus === k); }
+  dlg().querySelectorAll('.amt').forEach(b => b.classList.toggle('on', Object.values(d.pick).includes(b.dataset.key)));
+  const a = S.accounts.find(x => x.id === d.acc), b = a && C.latestBalance(a, d.date || today()), rm = d.cur === 'MYR' ? d.val.v : d.val.v * d.fx, split = isEpf(d) && ['p', 's', 'f'].every(k => d.val[k] != null), bad = split && Math.abs(r2(d.val.p + d.val.s + d.val.f) - d.val.v) > .005;
+  f.querySelector('.cmp').textContent = bad ? `The three accounts add to ${fmt(d.val.p + d.val.s + d.val.f)}, not ${fmt(d.val.v)}.` : d.val.v == null || !rm ? '' : (d.cur === 'MYR' ? '' : `${fmt(rm)}. `) + (!b ? 'First balance for this account.' : b.d === d.date ? `Replaces ${fmt(b.v)} saved for the same date.` : `${rm >= b.v ? 'Up' : 'Down'} ${fmt(Math.abs(rm - b.v))} from ${niceDate(b.d)}.`);
+  f.querySelector('.cmp').classList.toggle('bad', bad); d.clicked = false;
+}
+async function saveDoc(d) {
+  const say = t => { const c = dlg().querySelector('.cmp'); c.textContent = t; c.classList.add('bad'); };
+  const keys = ['p', 's', 'f'].filter(k => d.val[k] != null), epfDoc = isEpf(d);
+  if (d.val.v == null || !Number.isFinite(d.val.v)) return say('Type or click the balance first.');
+  if (epfDoc && keys.length && keys.length < 3) return say('Fill in all three accounts, or leave all three empty.');
+  if (epfDoc && keys.length && Math.abs(r2(d.val.p + d.val.s + d.val.f) - d.val.v) > .005) return say(`The three accounts add to ${fmt(d.val.p + d.val.s + d.val.f)}, not ${fmt(d.val.v)}.`);
+  if (d.cur !== 'MYR' && !(+d.fx > 0)) return say(`Type how many ringgit 1 ${d.cur} is.`);
+  let a = S.accounts.find(x => x.id === d.acc);
+  if (!a) { a = newAccount(d.newname, d.newtype || 'invest'); }
+  addBalance(a, { d: d.date, v: r2(d.cur === 'MYR' ? d.val.v : d.val.v * d.fx), ...(epfDoc && keys.length ? { p: d.val.p, s: d.val.s, f: d.val.f } : {}), ...(epfDoc && d.kwsp ? { thru: d.kwsp.thru, paid: d.kwsp.paid } : {}), ...(d.cur !== 'MYR' ? { orig: { cur: d.cur, amt: d.val.v, fx: +d.fx } } : {}), src: d.file.name, fileId: await keepFile(d.file) });
+  if (epfDoc && d.kwsp) S.withdrawals = [...S.withdrawals.filter(w => w.d.slice(0, 4) !== d.kwsp.year), ...d.kwsp.withdrawals].sort((x, y) => x.d.localeCompare(y.d));   // the statement lists the whole year
+  a.learn = { ...a.learn, ...Object.fromEntries(Object.entries(d.pick).filter(([, k]) => k)) }; if (d.cur !== 'MYR') a.fx = +d.fx;
+  Q.saved.push(a.id); next();
+}
+async function saveSlips(it) {
+  for (const x of it.list.filter(x => !x.issues.length)) {
+    const row = { ...x.row, src: x.file.name, fileId: await keepFile(x.file) }, i = S.payslips.findIndex(r => r.m === row.m);
+    if (i >= 0) S.payslips[i] = row; else S.payslips.push(row); S.slYear = row.m.slice(0, 4); S.month = row.m;
+  }
+  Q.saved.push('pay'); next();
+}
+function next() { save(); Q.i++; showItem(); render(); }
+function finish() { const s = Q.saved; Q.items.forEach(d => d.url && URL.revokeObjectURL(d.url)); Q = null; dlg().close(); if (s.length) location.hash = s.at(-1) === 'pay' ? '#/pay' : '#/acc/' + s.at(-1); render(); }
+// One record per date: a second entry for the same day corrects the first.
+function addBalance(acc, b) { const i = acc.balances.findIndex(x => x.d === b.d); if (i >= 0) acc.balances[i] = b; else acc.balances.push(b); }
+function newAccount(name, type) { const used = S.accounts.map(a => a.color), a = { id: 'a' + Date.now(), type, name: name || 'New account', monthly: 0, start: '', rate: 0, balances: [], color: [0, 1, 2, 3, 4, 5, 6, 7].find(k => !used.includes(k)) ?? 8 }; S.accounts.push(a); return a; }
+
+// ---------- shell ----------
+const view = () => location.hash.slice(2) || 'overview';
+const on = (...v) => v.some(x => view() === x || view().startsWith(x + '/')) ? 'aria-current="page"' : '';
+function render() {
+  const v = view(), keep = document.activeElement?.dataset?.p; PLOTS = [];
+  document.getElementById('side').innerHTML = `<a class="brand" href="#/overview">Money</a><button class="btn main wide" data-act="attach">Attach statement</button>
+    <a href="#/overview" ${on('overview')}><span>Overview</span></a>
+    <h3>Accounts</h3>${S.accounts.map(a => `<a href="#/acc/${esc(a.id)}" ${on('acc/' + a.id)}><i class="dot" style="background:${colorOf(a)}"></i><span>${esc(a.name)}</span><b>${short(C.latestBalance(a, today())?.v || 0)}</b></a>`).join('')}<button class="add" data-act="addacc">Add an account</button>
+    <h3>Income</h3><a href="#/pay" ${on('pay')}><span>Pay</span></a><a href="#/tax" ${on('tax')}><span>Tax</span></a>
+    <h3>Tools</h3>${TOOLS.map(([k, t]) => `<a href="#/${k}" ${on(k)}><span>${t}</span></a>`).join('')}<a href="#/settings" ${on('settings')}><span>Settings and backup</span></a>`;
+  document.getElementById('tabs').innerHTML = `<a href="#/overview" ${on('overview')}>Overview</a><a href="#/accounts" ${on('accounts', 'acc')}>Accounts</a><button data-act="attach" aria-label="Attach statement">+</button><a href="#/pay" ${on('pay')}>Pay</a><a href="#/tools" ${on('tools', 'tax', 'settings', ...TOOLS.map(t => t[0]))}>More</a>`;
+  const pages = { overview: pageOverview, accounts: pageAccounts, pay: pagePay, tax: pageTax, tools: pageTools, settings: pageSettings, calc: tabSalary, whatif: tabInvest, epf: tabEPF, car: tabCar }, t = TOOLS.find(x => x[0] === v);
+  document.getElementById('app').innerHTML = (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : (pages[v] || pageOverview)());
+  if (v === 'tools') document.querySelector('#app .list').insertAdjacentHTML('afterbegin', '<li><a href="#/tax"><span>Tax<small>Your 2026 bill and the 2027 plan</small></span></a></li>');
+  drawPlots(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
+}
+addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawPlots, 120); });
+
+document.addEventListener('change', e => {
+  const el = e.target, p = el.dataset.p, d = Q?.items[Q.i];
+  if (el.form?.hasAttribute('data-read') && d) {
+    if (el.name === 'acc') { d.acc = el.value; fillFrom(d); showItem(); } else if (el.name === 'cur') { d.cur = el.value; showItem(); } else if (el.name === 'newtype') d.newtype = el.value;
+    return;
+  }
+  if (!p) return;
+  let v = el.type === 'checkbox' ? el.checked : el.value;
+  if (el.type === 'number' || el.type === 'range') v = v === '' ? '' : +v;
+  if (v === 'true') v = true; else if (v === 'false') v = false;
+  set(S, p, v); save(); setTimeout(render);   // after the browser has moved focus, so Tab keeps working
+});
+document.addEventListener('input', e => {
+  const el = e.target, d = Q?.items[Q.i]; if (!el.form?.hasAttribute('data-read') || !d) return;
+  if (['v', 'p', 's', 'f'].includes(el.name)) { d.val[el.name] = el.value === '' ? undefined : +el.value; delete d.pick[el.name]; if (el.name !== 'v' && ['p', 's', 'f'].every(k => d.val[k] != null)) { d.val.v = r2(d.val.p + d.val.s + d.val.f); delete d.pick.v; } syncDoc(d); }
+  if (['date', 'fx', 'newname'].includes(el.name)) { d[el.name] = el.value; syncDoc(d); }
+  if (el.name === 'paste') { const t = readTable(el.value); if (t.cells.length) { d.found = findAmounts(t.cells); d.date = findDate(t.text, today()) || d.date; d.cur = findCurrency(t.text); fillFrom(d); syncDoc(d); dlg().querySelector('[name=date]').value = d.date; } }
+});
+document.addEventListener('focusin', e => { const d = Q?.items[Q.i]; if (d && ['v', 'p', 's', 'f'].includes(e.target.name) && e.target.form?.hasAttribute('data-read')) { d.focus = e.target.name; syncDoc(d); } });
+document.addEventListener('click', async e => {
+  const am = e.target.closest('.amt'), d = Q?.items[Q.i];
+  if (am && d) { const a = d.found.find(x => x.key === am.dataset.key), k = d.focus || 'v'; d.val[k] = a.v; d.pick[k] = a.key; if (isEpf(d) && k !== 'v' && ['p', 's', 'f'].every(q => d.val[q] != null)) { d.val.v = r2(d.val.p + d.val.s + d.val.f); delete d.pick.v; } d.clicked = true; syncDoc(d); return; }
+  const st = e.target.closest('[data-set]'); if (st) { S[st.dataset.set] = st.dataset.v; save(); render(); document.querySelector(`[data-set="${st.dataset.set}"][data-v="${st.dataset.v}"]`)?.focus(); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const i = +b.dataset.i, a = b.dataset.act;
+  if (a === 'attach') return pickFiles(b.dataset.acc || (view().startsWith('acc/') ? view().slice(4) : ''));
+  if (a === 'closesheet') { if (Q) finish(); else dlg().close(); return; }
+  if (a === 'skip') { Q.i++; return showItem(); }
+  if (a === 'saveslips') { b.disabled = true; return saveSlips(d); }
+  if (a === 'openfile') return openFile(b.dataset.id);
+  if (a === 'typebal') { const f = document.querySelector('.typebal'); f.hidden = !f.hidden; if (!f.hidden) f.elements.v.focus(); return; }
+  if (a === 'addacc') { const n = prompt('Name of the account, for example Maybank or ASB'); if (!n?.trim()) return; const x = newAccount(n.trim(), 'savings'); save(); location.hash = '#/acc/' + x.id; return; }
+  if (a === 'delacc') { if (!confirm(`Remove ${S.accounts[i].name} and its ${S.accounts[i].balances.length} balances?`)) return; S.accounts.splice(i, 1); save(); location.hash = '#/overview'; return; }
+  if (a === 'delbal') { if (!confirm('Delete this balance?')) return; S.accounts.find(x => x.id === view().slice(4)).balances.splice(+b.dataset.j, 1); }
+  if (a === 'addslip') {
+    const last = [...S.payslips].sort((x, y) => x.m.localeCompare(y.m)).at(-1), [yy, mm] = (last?.m || today().slice(0, 7)).split('-').map(Number), m = !last ? last : mm === 12 ? `${yy + 1}-01` : `${yy}-${String(mm + 1).padStart(2, '0')}`, ym = m || today().slice(0, 7);
+    const g = +(prompt(`Basic salary for ${mLabel(ym)}?`, last?.basic || '') || 0); if (!g) return; const p = payFor(g, ym);
+    S.payslips.push(slip(ym, g, 0, p.eeEpf, p.erEpf, p.socsoEe, p.socsoEr, p.eisEe, p.skbbk, p.pcb, r2(g * .01), true)); S.slYear = ym.slice(0, 4); S.month = ym;
+  }
+  if (a === 'delslip') { if (!confirm(`Delete ${mLabel(S.payslips[i].m)}?`)) return; S.payslips.splice(i, 1); }
+  if (a === 'addwd') S.withdrawals.push({ d: today(), a: +S.settings.flexWd || 0 });
+  if (a === 'delwd') S.withdrawals.splice(i, 1);
+  if (a === 'addsc') S.scenarios.push({ name: 'New scenario', start: 7000, bump: '', bumpAfter: '', growth: 10, cap: 10000 });
+  if (a === 'delsc' && S.scenarios.length > 1) { S.scenarios.splice(i, 1); S.sel = Math.min(+S.sel, S.scenarios.length - 1); }
+  if (a === 'reset') { if (!confirm('Reset all figures to the starting ones? Your payslips, balances and edits will be lost. Back up first if unsure.')) return; S = upgrade({}); }
+  if (a === 'export') { const url = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); Object.assign(document.createElement('a'), { href: url, download: `money-planner-backup-${today()}.json` }).click(); return; }
+  if (a === 'import') {
+    const f = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
+    f.onchange = async () => { try { const d = JSON.parse(await f.files[0].text()); if (!Array.isArray(d?.payslips)) throw 0; if (!confirm('Replace everything here with this backup?')) return; S = upgrade(d); save(); render(); } catch { alert('That file is not a valid backup.'); } };
+    f.click(); return;
+  }
+  save(); render();
+});
+document.addEventListener('submit', e => {
+  e.preventDefault(); const form = e.target;
+  if (form.hasAttribute('data-read')) return saveDoc(Q.items[Q.i]);
+  const acc = S.accounts[+form.dataset.bal], q = Object.fromEntries(new FormData(form)), num = k => q[k] === '' || q[k] == null ? null : +q[k];
+  const parts = ['p', 's', 'f'].map(num), given = parts.filter(x => x != null).length, total = num('v'), add = r2(parts.reduce((t, x) => t + (x || 0), 0));
+  if (given && given < 3) return alert('Fill in all three accounts, or only the total.');
+  if (!given && total == null) return alert('Type a balance first.');
+  if (given && total != null && Math.abs(total - add) > .005) return alert(`The three accounts add to ${fmt(add)}, not ${fmt(total)}. Please check.`);
+  addBalance(acc, { d: q.d, v: given ? add : total, ...(given ? { p: parts[0], s: parts[1], f: parts[2] } : {}), src: 'Typed' }); save(); render();
+});
+let drag = 0; const hasFile = e => e.dataTransfer?.types?.includes('Files');
+document.addEventListener('dragenter', e => { if (hasFile(e)) { drag++; document.body.classList.add('dropping'); } });
+document.addEventListener('dragleave', e => { if (hasFile(e) && --drag <= 0) { drag = 0; document.body.classList.remove('dropping'); } });
+document.addEventListener('dragover', e => { if (hasFile(e)) e.preventDefault(); });
+document.addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); drag = 0; document.body.classList.remove('dropping'); take([...e.dataTransfer.files], view().startsWith('acc/') ? view().slice(4) : ''); });
+dlg().addEventListener('cancel', e => { e.preventDefault(); if (Q) finish(); });
+navigator.storage?.persist?.();   // ask the browser not to clear the figures when space runs low
+render();

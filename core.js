@@ -1,0 +1,123 @@
+// State, saved data and shared helpers.
+const C = window.Calc, KEY = 'money-planner-v1';
+// Validated order (colour-blind safe side by side); a 9th account turns grey instead of reusing a hue.
+const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+const colorOf = a => COLORS[a.color] || '#8a8f8c';
+
+const slip = (m, basic, claims, ee, er, so, soEr, eis, sk, pcb, hrdf, est = false) =>
+  ({ m, basic, claims, other: 0, otherDed: 0, eeEpf: ee, erEpf: er, eeSocso: so, erSocso: soEr, eeEis: eis, erEis: eis, skbbk: sk, pcb, hrdf, est });
+function defaults() {
+  return {
+    taxYear: '2026', month: '', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
+    payslips: [], withdrawals: [],
+    settings: { dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
+      flexWd: 0, bonusMonths: 0, eeRate: 11, inflation: 2.5, optOut: false, b27: true },
+    scenarios: [
+      { name: '5,000, 5% raise a year', start: 5000, bump: '', bumpAfter: '', growth: 5, cap: 10000 },
+      { name: '5,000, no raises', start: 5000, bump: '', bumpAfter: '', growth: 0, cap: 10000 },
+    ],
+    tax: {
+      2026: { sideType: 'none', sideAmt: 0, bizExp: 0, sidePcb: 0, div: 0, reliefs: { lifestyle: 0 } },
+      2027: { sideType: 'none', sideAmt: 0, bizExp: 0, sidePcb: 0, div: 0, reliefs: { lifestyle: 0 } },
+    },
+    inv: { pStart: 10000, pMonthly: 500, pRate: 6, sStart: 0, sMonthly: 500, sRate: 3, sDay: 1, years: 10 },
+    car: { down: 10000, rateType: 'eir', flat: 2.5, eir: 4.5, pct: 20, basis: 'salary', margin: 90, running: 900, price: 80000 },
+  };
+}
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => iso(new Date());
+// Last wage month already inside an EPF balance. The statement's own contribution list decides; without one, a month's
+// money is due by the 15th of the next month, plus one more month if that makes a typed balance fit exactly.
+const addMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number), k = y * 12 + m - 1 + n; return `${Math.floor(k / 12)}-${String(k % 12 + 1).padStart(2, '0')}`; };
+function epfCredited(st, rec) {
+  const wd = st.withdrawals.filter(w => w.d <= rec.d).reduce((t, w) => t + +w.a, 0), upTo = ym => st.payslips.filter(r => r.m <= ym), add = rows => rows.reduce((t, r) => t + +r.eeEpf + +r.erEpf, 0);
+  let thru = rec.thru || addMonth(rec.d.slice(0, 7), +rec.d.slice(8) >= 15 ? -1 : -2);
+  if (!rec.thru && addMonth(thru, 1) < rec.d.slice(0, 7) && upTo(addMonth(thru, 1)).length && Math.abs(add(upTo(addMonth(thru, 1))) - wd - rec.v) < 1) thru = addMonth(thru, 1);
+  return { rows: upTo(thru), contrib: add(upTo(thru)), wd, thru };
+}
+// Adds new settings to older saved data, and builds the account list from the old single-balance fields.
+function upgrade(saved) {
+  const d = defaults(), st = Object.assign({}, d, saved);
+  for (const k of ['settings', 'car', 'calc', 'inv', 'goal']) st[k] = { ...d[k], ...st[k] };
+  if (!Array.isArray(st.accounts)) {
+    const old = saved.epfBal != null && saved.epfBalDate, inv = saved.inv;      // figures from the first version of the planner
+    const c = old && epfCredited(st, { d: saved.epfBalDate, v: saved.epfBal }), fits = c && Math.abs(c.contrib - c.wd - saved.epfBal) < 1;
+    const split = fits ? { p: r2(c.contrib * .75), s: r2(c.contrib * .15), f: r2(c.contrib * .10 - c.wd), est: true } : {};
+    st.accounts = [
+      { id: 'epf', type: 'epf', name: 'EPF', balances: old ? [{ d: saved.epfBalDate, v: saved.epfBal, ...split, src: 'i-Akaun' }] : [] },
+      { id: 'invest', type: 'invest', name: 'Investments', monthly: inv?.pMonthly || 0, start: inv ? '2027-01' : '', rate: inv?.pRate ?? 6, balances: inv ? [{ d: '2027-01-01', v: inv.pStart, src: 'Plan' }] : [] },
+      { id: 'savings', type: 'savings', name: 'Savings', monthly: inv?.sMonthly || 0, start: inv ? '2027-01' : '', rate: inv?.sRate ?? 3, balances: +inv?.sStart ? [{ d: '2027-01-01', v: inv.sStart, src: 'Plan' }] : [] },
+    ];
+  }
+  for (const x of st.accounts) if (x.color == null) { const used = st.accounts.map(y => y.color); x.color = [0, 1, 2, 3, 4, 5, 6, 7, 8].find(k => !used.includes(k)) ?? 8; }   // a colour stays with its account
+  return st;
+}
+let S;
+try { S = upgrade(JSON.parse(localStorage.getItem(KEY) || '{}')); }
+catch { const bad = localStorage.getItem(KEY); if (bad) localStorage.setItem(KEY + '-unreadable', bad); S = upgrade({}); }
+const dobOf = () => S.settings.dob || `${new Date().getFullYear() - 30}-01-01`;
+const isEmpty = () => !S.payslips.length && S.accounts.every(a => !a.balances.length);
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+
+// ---------- helpers ----------
+const fmt = (x, d = 2) => (x < 0 ? '-' : '') + 'RM ' + Math.abs(+x || 0).toLocaleString('en-MY', { minimumFractionDigits: d, maximumFractionDigits: d });
+const f0 = x => fmt(x, 0);
+const n2 = x => (+x || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const get = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
+function set(o, p, v) { const ks = p.split('.'), last = ks.pop(); ks.reduce((a, k) => a[k] ??= {}, o)[last] = v; }
+const inp = (p, o = {}) => `<input data-p="${p}" ${o.text ? '' : 'type="number" step="any"'} value="${esc(get(S, p))}" class="${o.cls || ''}" ${o.attr || ''}>`;
+const field = (label, p, o) => `<label>${label}${inp(p, o)}</label>`;
+const sel = (p, opts) => `<select data-p="${p}">${opts.map(([v, t]) => `<option value="${v}" ${String(get(S, p)) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+const kpi = (label, val, cls = '') => `<div class="kpi"><span>${label}</span><b class="${cls}">${val}</b></div>`;
+const sum = (a, k) => a.reduce((t, r) => t + (+(typeof k === 'function' ? k(r) : r[k]) || 0), 0);
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const mLabel = m => { const [y, mm] = m.split('-'); return MON[+mm - 1] + ' ' + y; };
+const slipNet = r => r2(+r.basic + +r.claims + +(r.other || 0) - +(r.otherDed || 0) - r.eeEpf - r.eeSocso - r.eeEis - r.skbbk - r.pcb);
+
+function ageAt(y, mo) { const [by, bm] = dobOf().split('-').map(Number); return ((y - by) * 12 + (mo + 1 - bm)) / 12; }
+function payFor(gross, ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return C.payslip(gross, { ym, age: ageAt(y, m - 1), eeRate: +S.settings.eeRate, optOut: !!S.settings.optOut, b27: !!S.settings.b27 });
+}
+function year2027(sc) {
+  const months = [];
+  for (let m = 0; m < 12; m++) {
+    const g = C.wageAt(sc, m), row = { ...payFor(g, `2027-${String(m + 1).padStart(2, '0')}`), bonus: 0 };
+    const bonus = m === 11 ? g * (+S.settings.bonusMonths || 0) : 0;
+    if (bonus) {   // EPF also applies to bonus; PCB on bonus is settled in the final tax bill below
+      const e = C.epf(g + bonus, ageAt(2027, 11), +S.settings.eeRate);
+      const dEe = e.ee - row.eeEpf;
+      Object.assign(row, { bonus, gross: g + bonus, eeEpf: e.ee, erEpf: e.er, net: r2(row.net + bonus - dEe) });
+    }
+    months.push(row);
+  }
+  return { months, gross: sum(months, 'gross'), ee: sum(months, 'eeEpf'), er: sum(months, 'erEpf'), so: sum(months, 'socsoEe'),
+    ei: sum(months, 'eisEe'), pcb: sum(months, 'pcb'), sk: sum(months, 'skbbk'), net: sum(months, 'net') };
+}
+function taxFor(y, b) {
+  const t = S.tax[y], side = +t.sideAmt || 0, isBiz = t.sideType === 'business', isEmp = t.sideType === 'employment';
+  const o = { ya: +y, b27: !!S.settings.b27, lindung: b.sk, employment: b.gross, epfEe: b.ee, socsoEis: b.so + b.ei, pcbPaid: b.pcb, otherPcb: +t.sidePcb || 0,
+    dividends: +t.div || 0, reliefs: t.reliefs, sideEmployment: isEmp ? side : 0,
+    bizRevenue: isBiz ? side : 0, bizExpenses: isBiz ? (+t.bizExp || 0) : 0 };
+  const full = C.taxYear(o);
+  const salOnly = C.taxYear({ ...o, sideEmployment: 0, bizRevenue: 0, bizExpenses: 0, dividends: 0, otherPcb: 0 });
+  const sideCash = t.sideType === 'none' ? 0 : isBiz ? side - (+t.bizExp || 0) : side;
+  const due = full.tax + full.divTax;
+  const cash = b.gross + sideCash + (+t.div || 0) - b.ee - b.so - b.ei - b.sk - due;
+  return { full, salOnly, sideCash, cash, due, extraTax: r2(due - salOnly.tax) };
+}
+const epfAcc = () => S.accounts.find(a => a.type === 'epf');
+function epfSettings(endAge = +S.settings.endAge) {
+  const s = S.settings, sc = S.scenarios[S.sel] || S.scenarios[0], b = C.latestBalance(epfAcc(), today()) || { d: today(), v: 0 };
+  const [y, m] = addMonth(epfCredited(S, b).thru, 1).split('-').map(Number), k = y * 12 + m - 1;   // first wage month not yet in that balance
+  const open = b.p != null ? { p: +b.p, s: +b.s, f: +b.f } : { p: b.v * .75, s: b.v * .15, f: b.v * .10 };
+  return { dob: dobOf(), startYear: Math.floor(k / 12), startMonth: k % 12, open, divRate: +s.divRate, workUntil: +s.workUntil,
+    endAge, flexWd: +s.flexWd, bonusMonths: +s.bonusMonths, eeRate: +s.eeRate };
+}
+// Wage for a month: the saved payslip if there is one, else the salary scenario (which starts Jan 2027).
+const wageOf = sc => (y, mo) => { const r = S.payslips.find(x => x.m === `${y}-${String(mo + 1).padStart(2, '0')}`);
+  return r ? +r.basic + +(r.other || 0) : C.wageAt(sc, Math.max(0, (y - 2027) * 12 + mo)); };
+const runEPF = (sc, endAge) => C.projectEPF(sc, { ...epfSettings(endAge), wage: wageOf(sc) });
+
+const RELIEF_NAMES = { individual: 'Individual', epf: 'EPF', socsoEis: 'SOCSO + EIS', lindung: 'LINDUNG 24 (Budget 2027)', ...Object.fromEntries(C.RELIEFS.map(([k, l]) => [k, l.split(' (')[0]])) };

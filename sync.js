@@ -98,15 +98,16 @@ function makeSync(env) {
     }
     throw new Fail('offline');
   }
+  // `sent` replaced an earlier list, so files a past version damaged are checked and sent again.
   async function sendFiles() {
-    const todo = env.files.ids().filter(id => !(meta().files || []).includes(id)); if (!todo.length) return;
+    const todo = env.files.ids().filter(id => !(meta().sent || []).includes(id)); if (!todo.length) return;
     const there = new Set((await api(at(dir + 'files')) || []).map(f => f.name.split('__')[0]));
     for (const id of todo) {
       if (!there.has(id)) {
         const f = await env.files.get(id); if (!f) continue;                              // on another device: that one sends it
         if (f.size <= 20e6) await put(`${dir}files/${id}__${(f.name || 'file').replace(/[^\w.-]+/g, '_').slice(-80)}`, new Uint8Array(await f.arrayBuffer()), 'Attach a statement');
       }
-      setMeta({ ...meta(), files: [...(meta().files || []), id] });
+      setMeta({ ...meta(), sent: [...(meta().sent || []), id] });
     }
   }
   async function run() {
@@ -148,7 +149,7 @@ function makeSync(env) {
     async file(id) {
       if (!configured || !meta().key) return; const f = (await api(at(dir + 'files')) || []).find(x => x.name.startsWith(id + '__')); if (!f) return;
       const name = f.name.slice(id.length + 2), got = new File([await api(at(f.path), { raw: true })], name, { type: { pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }[name.split('.').pop().toLowerCase()] || '' });
-      await env.files.put(id, got); return got;
+      if (got.size === 34) return; await env.files.put(id, got); return got;      // 34 bytes: a copy damaged by an early version
     },
   };
 }

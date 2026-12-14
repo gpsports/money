@@ -240,7 +240,7 @@ function signInSheet(msg = '') {
 const filesDb = () => new Promise((ok, no) => { const r = indexedDB.open('money-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 // Kept as plain bytes: Safari refuses to store File objects in some modes.
 async function putFile(id, file) { const row = { name: file.name, type: file.type, bytes: await file.arrayBuffer() }, db = await filesDb(); await new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(row, id); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); }
-const getFile = id => filesDb().then(db => new Promise(ok => { const r = db.transaction('files').objectStore('files').get(id); r.onsuccess = () => ok(r.result?.bytes ? new File([r.result.bytes], r.result.name, { type: r.result.type }) : r.result); r.onerror = () => ok(); })).catch(() => {});
+const getFile = id => filesDb().then(db => new Promise(ok => { const r = db.transaction('files').objectStore('files').get(id); r.onsuccess = () => ok(storedFile(r.result)); r.onerror = () => ok(); })).catch(() => {});
 async function keepFile(file) { const id = 'f' + Date.now() + Math.random().toString(36).slice(2, 7); try { await putFile(id, file); return id; } catch { return undefined; } }   // the figures still save without the file
 async function openFile(id) {
   const w = open('', '_blank'), f = await getFile(id) || await cloud.file(id).catch(() => {});

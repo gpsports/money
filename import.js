@@ -45,6 +45,13 @@ function readTable(text) {
   return { kind: 'table', cells, text: cells.map(c => c.s).join('\n') };
 }
 
+// A kept statement back as a file. Older app versions kept the File itself, newer ones its bytes. A File has a method that is
+// also called bytes, which is why the kind is checked first. Anything damaged counts as not there.
+function storedFile(row) {
+  if (!row) return undefined; if (row instanceof Blob) return row.size === 34 ? undefined : row;
+  return row.bytes instanceof ArrayBuffer && row.bytes.byteLength && row.bytes.byteLength !== 34 ? new File([row.bytes], row.name, { type: row.type }) : undefined;
+}
+
 // Every money figure, with the words that describe it. Best guesses for "the balance" come first.
 const AMOUNT = /(-|\()?\s*(?:RM|MYR|USD|US\$|SGD|S\$|\$)?\s*(-)?(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d{2,})(?![\d%/])\)?/g;
 function findAmounts(cells) {
@@ -149,4 +156,4 @@ function parseKwsp(cells) {
   out.thru = out.paid.map(x => x.m).sort().at(-1); return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { looksEpf, chooseAccount, parseKwsp, readTable, findAmounts, findDate, findCurrency, parsePayslip };
+if (typeof module !== 'undefined') module.exports = { storedFile, looksEpf, chooseAccount, parseKwsp, readTable, findAmounts, findDate, findCurrency, parsePayslip };

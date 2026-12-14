@@ -10,7 +10,7 @@ function plot(o) {
     ${keys.length > 1 ? `<div class="legend">${keys.map(s => `<span><i class="${o.stacked ? 'sq' : ''}" style="background:${s.dash ? `repeating-linear-gradient(90deg,${s.c} 0 4px,transparent 4px 7px)` : s.c}"></i>${esc(s.name)}</span>`).join('')}</div>` : ''}`;
 }
 // Adapter for the calculator pages, which pass [x, y] points against age.
-const chart = (series, marks) => plot({ xs: series[0].pts.map(p => p[0]), label: i => 'Age ' + series[0].pts[i][0].toFixed(1), axis: 'age', marks, aria: 'Balance by age: ' + series.map(s => `${s.name} ends at ${f0(s.pts.at(-1)[1])}`).join('; '),
+const chart = (series, marks) => plot({ xs: series[0].pts.map(p => p[0]), label: i => 'Age ' + Math.floor(series[0].pts[i][0]), axis: 'age', marks, aria: 'Balance by age: ' + series.map(s => `${s.name} ends at ${f0(s.pts.at(-1)[1])}`).join('; '),
   series: series.map(s => ({ name: s.name, c: s.c, w: s.w, vals: s.pts.map(p => p[1]) })) });
 const short = v => Math.abs(v) >= 1e6 ? +(v / 1e6).toFixed(2) + 'M' : Math.abs(v) >= 1000 ? +(v / 1000).toFixed(1) + 'k' : Math.round(v);
 function drawPlots() {

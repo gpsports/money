@@ -101,7 +101,7 @@ function tabInvest() {
   const left = t27.cash / 12 - (+v.pMonthly || 0) - (+v.sMonthly || 0);
   const p1 = P.years[0], s1 = V.years[0];
   const yrows = P.years.map((p, i) => { const q = V.years[i], e = epfAt(p.y);
-    return `<tr><td>${p.y}</td><td>${ageAt(p.y, 11).toFixed(0)}</td><td>${f0(p.add)}</td><td class="good">${f0(p.gain)}</td><td>${(100 * p.gain / (p.open + p.add / 2)).toFixed(1)}%</td><td><b>${f0(p.end)}</b></td>
+    return `<tr><td>${p.y}</td><td>${Math.floor(ageAt(p.y, 11))}</td><td>${f0(p.add)}</td><td class="good">${f0(p.gain)}</td><td>${(100 * p.gain / (p.open + p.add / 2)).toFixed(1)}%</td><td><b>${f0(p.end)}</b></td>
       <td>${f0(q.add)}</td><td class="good">${f0(q.gain)}</td><td><b>${f0(q.end)}</b></td><td><b>${f0(p.end + q.end)}</b></td><td class="muted">${e != null ? f0(e) : '–'}</td><td>${e != null ? f0(p.end + q.end + e) : '–'}</td></tr>`; }).join('');
   const mrows = P.months.slice(0, 12).map((p, i) => { const q = V.months[i];
     return `<tr><td>${MON[p.mo]} ${p.y}</td><td>${n2(p.open)}</td><td>${n2(p.add)}</td><td class="good">${n2(p.gain)}</td><td><b>${n2(p.end)}</b></td><td>${n2(q.add)}</td><td class="good">${n2(q.gain)}</td><td><b>${n2(q.end)}</b></td></tr>`; }).join('');
@@ -218,13 +218,16 @@ function tabEPF() {
   const R = res[+S.sel] || res[0];
   let detail;
   if (S.detail === 'monthly') {
-    detail = R.rows.map(x => `<tr><td>${MON[x.mo]} ${x.y}</td><td>${x.age.toFixed(1)}</td><td>${n2(x.gross)}${x.bonus ? ' +' + n2(x.bonus) : ''}</td><td>${n2(x.ee)}</td><td>${n2(x.er)}</td>
+    detail = R.rows.map(x => `<tr><td>${MON[x.mo]} ${x.y}</td><td>${Math.floor(x.age)}</td><td>${n2(x.gross)}${x.bonus ? ' +' + n2(x.bonus) : ''}</td><td>${n2(x.ee)}</td><td>${n2(x.er)}</td>
       <td>${n2(x.ee + x.er)}</td><td>${x.wd ? n2(-x.wd) : ''}</td><td>${x.div ? n2(x.div) : ''}</td><td>${n2(x.P)}</td><td>${n2(x.S)}</td><td>${n2(x.F)}</td><td>${n2(x.A55)}</td><td>${n2(x.EM)}</td><td><b>${n2(x.bal)}</b></td></tr>`).join('');
   } else {
     const byY = {}; R.rows.forEach(x => (byY[x.y] ??= []).push(x));
     detail = Object.entries(byY).map(([yr, xs]) => { const l = xs.at(-1);
-      return `<tr><td>${yr}</td><td>${l.age.toFixed(1)}</td><td>${n2(sum(xs, 'gross') / xs.length)}</td><td>${n2(sum(xs, 'ee'))}</td><td>${n2(sum(xs, 'er'))}</td>
-      <td>${n2(sum(xs, x => x.ee + x.er))}</td><td>${n2(-sum(xs, 'wd'))}</td><td>${n2(sum(xs, 'div'))}</td><td>${n2(l.P)}</td><td>${n2(l.S)}</td><td>${n2(l.F)}</td><td>${n2(l.A55)}</td><td>${n2(l.EM)}</td><td><b>${n2(l.bal)}</b></td></tr>`; }).join('');
+      // the year the forecast starts in: add what the KWSP statement already shows for it, so the row covers the whole year
+      const past = +yr === st.startYear ? epfLedger(S).find(q => q.year === yr)?.items || [] : [], pay = S.payslips.filter(r => r.m.startsWith(yr)), gross = past.length && pay.length ? sum(pay, r => +r.basic + +(r.other || 0)) / pay.length : sum(xs, 'gross') / xs.length;
+      const ee = sum(xs, 'ee') + sum(past, 'ee'), er = sum(xs, 'er') + sum(past, 'er'), out = sum(xs, 'wd') - sum(past.filter(q => q.kind === 'out'), 'net');
+      return `<tr><td>${yr}${past.length ? '*' : ''}</td><td>${Math.floor(l.age)}</td><td>${n2(gross)}</td><td>${n2(ee)}</td><td>${n2(er)}</td>
+      <td>${n2(ee + er)}</td><td>${n2(-out)}</td><td>${n2(sum(xs, 'div'))}</td><td>${n2(l.P)}</td><td>${n2(l.S)}</td><td>${n2(l.F)}</td><td>${n2(l.A55)}</td><td>${n2(l.EM)}</td><td><b>${n2(l.bal)}</b></td></tr>`; }).join('');
   }
   return `
   <div class="card">
@@ -263,6 +266,7 @@ function tabEPF() {
     <h2>Contributions in detail: ${sel('sel', S.scenarios.map((s, i) => [i, esc(s.name)]))} ${sel('detail', [['yearly', 'By year'], ['monthly', 'By month']])}</h2>
     <div class="scroll"><table><tr><th>${S.detail === 'monthly' ? 'Month' : 'Year'}</th><th>Age</th><th>${S.detail === 'monthly' ? 'Gross' : 'Avg gross'}</th><th>You</th><th>Employer</th><th>Total in</th><th>Withdrawn</th><th>Dividend</th>
       <th>Persaraan</th><th>Sejahtera</th><th>Fleksibel</th><th>Akaun 55</th><th>Akaun Emas</th><th>Balance</th></tr>${detail}</table></div>
+    <p class="muted">Age is how old you are at the end of each ${S.detail === 'monthly' ? 'month' : 'year'}. ${S.detail !== 'monthly' && epfLedger(S).some(q => +q.year === st.startYear) ? `*${st.startYear} combines your KWSP statement with the months still to come. Its dividend counts only from your last statement; KWSP pays the full ${st.startYear} dividend in early ${st.startYear + 1}, and your next statement will show it.` : ''}</p>
   </div>`;
 }
 

@@ -201,17 +201,14 @@ function tab2027() {
 }
 
 function tabEPF() {
-  const st = epfSettings(), inf = (+S.settings.inflation || 0) / 100, startAge = ageAt(2027, 0);
-  const real = (v, age) => v / Math.pow(1 + inf, age - startAge);
+  const st = epfSettings(), real = v => realNow(v, monthsTo(OUT_AGE));
   const res = S.scenarios.map(sc => runEPF(sc));
   const tier = v => v >= 1.3e6 ? '<span class="good">Enhanced</span>' : v >= 650000 ? '<span class="good">Adequate</span>' : v >= 390000 ? 'Basic' : '<span class="bad">Below Basic</span>';
   const box = (i, k, l) => `<td data-l="${l}">${inp(`scenarios.${i}.${k}`, { attr: `aria-label="${l}"` })}</td>`;
   const scRows = S.scenarios.map((sc, i) => `<tr class="${i === +S.sel ? 'on' : ''}"><td><i class="dot" style="background:${COLORS[i % 8]}"></i><b data-planname="${i}">${esc(sc.name)}</b></td>${box(i, 'start', 'Starting gross')}${box(i, 'bump', 'Raised to')}${box(i, 'bumpAfter', 'After how many months')}${box(i, 'growth', 'Raise % a year')}${box(i, 'cap', 'Stop raises at')}
       <td><button type="button" class="x" data-act="delsc" data-i="${i}" aria-label="Delete ${esc(sc.name)}">✕</button></td></tr>`).join('');
-  const out = res.map((r, i) => `<tr ${i === +S.sel ? 'class="on"' : ''}><td>${esc(S.scenarios[i].name)}</td>
-      <td><b>${f0(r.snap[55] ?? 0)}</b></td><td class="muted">${f0(real(r.snap[55] ?? 0, 55))}</td>
-      <td><b>${r.snap[60] != null ? f0(r.snap[60]) : '–'}</b></td><td class="muted">${r.snap[60] != null ? f0(real(r.snap[60], 60)) : '–'}</td>
-      <td>${f0(r.final)}</td><td>${f0(r.tEe)}</td><td>${f0(r.tEr)}</td><td>${f0(r.tDiv)}</td><td>${f0(r.tWd)}</td><td>${tier(real(r.snap[60] ?? r.final, Math.min(60, +S.settings.endAge)))}</td></tr>`).join('');
+  const out = res.map((r, i) => { const now = real(r.final);
+    return `<tr ${i === +S.sel ? 'class="on"' : ''}><td>${esc(S.scenarios[i].name)}</td><td><b>${f0(r.final)}</b></td><td><b>${f0(now)}</b></td><td>${f0(r.tEe)}</td><td>${f0(r.tEr)}</td><td>${f0(r.tDiv)}</td><td>${f0(r.tWd)}</td><td>${tier(now)}<small>Persaraan only: ${tier(now * (r.snap.share ?? .75))}</small></td></tr>`; }).join('');
   const series = res.map((r, i) => ({ name: S.scenarios[i].name, c: COLORS[i % 8], w: i === +S.sel ? 3.5 : 2,
     pts: [[ageAt(st.startYear, st.startMonth), st.open.p + st.open.s + st.open.f], ...r.rows.filter(x => x.mo === 11 || x === r.rows.at(-1)).map(x => [x.age + 1 / 12, x === r.rows.at(-1) ? r.final : x.bal])] }));      // the last point includes the dividend earned since December
 
@@ -236,7 +233,7 @@ function tabEPF() {
       <label>Date of birth<input type="date" data-p="settings.dob" value="${S.settings.dob}"></label>
       ${field('EPF dividend % a year (2024: 6.30, 2025: 6.15)', 'settings.divRate')}
       <label>Last working age (you work to December of that year${+S.settings.workUntil ? ', ' + (+dobOf().slice(0, 4) + +S.settings.workUntil) : ''})${inp('settings.workUntil')}</label>
-      <label>Project until age${sel('settings.endAge', [[55, '55 (full withdrawal)'], [60, '60 (Akaun Emas unlocks)'], [65, '65'], [70, '70']])}</label>
+      <label>Full withdrawal<input value="December ${outYear()}, at 55" readonly></label>
       ${field('Your EPF rate % (11, or more if you top up)', 'settings.eeRate')}
       ${field('Bonus months each December', 'settings.bonusMonths')}
       ${field('Fleksibel withdrawal each month (RM)', 'settings.flexWd')}
@@ -244,8 +241,7 @@ function tabEPF() {
     </div>
     <p class="muted">Starts from your latest EPF balance (${fmt(st.open.p + st.open.s + st.open.f)}) and adds each month's contribution not yet in it. Dividends earned before that balance date are left out until you record the credited balance.
       Employer pays 13% on wages up to RM5,000 and 12% above that. From age 60, only the employer pays (4%).</p>
-    <div class="note"><b>55 or 60?</b> Under current rules you can still withdraw <b>everything at 55</b>: Persaraan, Sejahtera and Fleksibel merge into Akaun 55. If you keep working after 55, the new contributions go into <b>Akaun Emas</b>, which unlocks at 60.
-      There has been talk of raising the age (the World Bank suggested 65), but the rule has not changed. 60 is the minimum retirement age for employment, which is a separate rule from EPF withdrawal.</div>
+    <div class="note"><b>Full withdrawal at 55.</b> Under current rules Persaraan, Sejahtera and Fleksibel merge into Akaun 55 on your 55th birthday, and you can take all of it. This plan leaves it in until December ${outYear()} so it earns the whole year's dividend. Money paid in after 55 would go to Akaun Emas, which stays locked until 60.</div>
   </div>
 
   <div class="card">
@@ -256,10 +252,11 @@ function tabEPF() {
 
   <div class="card">
     <h2>EPF balance by age</h2>
-    ${chart(series, [55, 60])}
-    <h3>Results <span class="muted">(today's money = the value in 2027 ringgit after ${S.settings.inflation}% inflation a year)</span></h3>
-    <div style="overflow-x:auto"><table><tr><th>Scenario</th><th>At 55</th><th>in today's money</th><th>At 60</th><th>in today's money</th><th>At age ${S.settings.endAge}</th><th>You put in</th><th>Employer put in</th><th>Dividends earned</th><th>Fleksibel withdrawn</th><th>KWSP tier at 60*</th></tr>${out}</table></div>
-    <p class="muted">*KWSP's retirement tiers, set at 60: <b>Basic RM390,000</b> (basic needs), <b>Adequate RM650,000</b>, <b>Enhanced RM1,300,000</b>. They're compared here against your balance at 60 in today's money. KWSP checks only Akaun Persaraan, so this comparison looks a bit better than KWSP's would.</p>
+    ${chart(series, [+S.settings.workUntil])}
+    <h3>What you take out in December ${outYear()}</h3>
+    <p class="muted">At 55, after the whole ${outYear()} dividend. KWSP usually credits a year's dividend around March of the next year, so withdraw once it is in.</p>
+    <div style="overflow-x:auto"><table class="res"><tr><th>Plan</th><th>You withdraw</th><th>In today's money</th><th>You add</th><th>Employer adds</th><th>Dividends</th><th>Withdrawn before</th><th>KWSP tier*</th></tr>${out}</table></div>
+    <p class="muted">*KWSP's savings tiers: <b>Basic RM390,000</b>, <b>Adequate RM650,000</b>, <b>Enhanced RM1,300,000</b>. They are in today's prices, so your balance is first turned into today's money at ${S.settings.inflation}% inflation. KWSP sets them for age 60 and counts only Akaun Persaraan, shown in small text.</p>
   </div>
 
   <div class="card">

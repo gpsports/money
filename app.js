@@ -47,9 +47,9 @@ function drawPlots() {
 }
 
 // ---------- accounts over time ----------
-const monthsTo = age => { const [y, m] = dobOf().split('-').map(Number), [ty, tm] = today().split('-').map(Number); return (y + age - ty) * 12 + m - tm; };
-const HORIZONS = [['1', '1 year'], ['5', '5 years'], ['10', '10 years'], ['20', '20 years'], ['age55', 'Age 55'], ['age60', 'Age 60']];
-const horizonMonths = () => S.horizon.startsWith('age') ? Math.max(1, monthsTo(+S.horizon.slice(3))) : +S.horizon * 12;
+const monthsTo = age => { const [y, m] = dobOf().split('-').map(Number), [ty, tm] = today().split('-').map(Number); return (y + age - ty) * 12 + 12 - tm; };      // to December of that year
+const HORIZONS = [['1', '1 year'], ['5', '5 years'], ['10', '10 years'], ['20', '20 years'], ['age55', 'Age 55']];
+const horizonMonths = () => (HORIZONS.some(h => h[0] === S.horizon) || (S.horizon = '10'), S.horizon.startsWith('age') ? Math.max(1, monthsTo(+S.horizon.slice(3))) : +S.horizon * 12);
 const horizonPick = () => `<div class="seg" role="group" aria-label="How far ahead">${HORIZONS.map(([k, t]) => `<button data-set="horizon" data-v="${k}" aria-pressed="${S.horizon === k}">${t}</button>`).join('')}</div>`;
 const scenario = () => S.scenarios[S.sel] || S.scenarios[0];
 function seriesOf(acc, months) {
@@ -100,7 +100,7 @@ const welcome = () => `<h1>See all your money in one place</h1><p>EPF, investmen
   <ul class="list start">${cloud.configured && !cloud.state.in ? '<li><button data-act="signin"><span>Sign in<small>Bring back everything saved on your other devices.</small></span></button></li>' : ''}<li><button data-act="attach"><span>Attach a statement or payslip<small>PDF, CSV or picture. The app finds the figures and you check them.</small></span></button></li>
     <li><button data-act="import"><span>Restore a backup<small>Bring your figures over from another device.</small></span></button></li>
     <li><a href="#/accounts"><span>Type your balances<small>Open an account and enter what it holds today.</small></span></a></li></ul>
-  <section><h2>About you</h2><div class="two" style="max-width:520px">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth, for the age 55 and 60 forecasts<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label></div></section>
+  <section><h2>About you</h2><div class="two" style="max-width:520px">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth, for the age 55 forecast<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label></div></section>
   <p class="muted">${cloud.configured ? 'What you add stays in this browser until you sign in. Then it is also saved to your private GitHub repository.' : 'Everything you add stays in this browser. Nothing is uploaded.'}</p>`;
 function pageOverview() {
   if (isEmpty()) return welcome();
@@ -149,7 +149,7 @@ function pageAccount(id) {
     <section><h2>Statements and balances</h2>${hist ? `<div class="scrollx"><table><tr><th>Date</th><th>Balance (RM)</th>${e ? '<th>Persaraan</th><th>Sejahtera</th><th>Fleksibel</th>' : ''}<th class="l">From</th><th></th></tr>${hist}</table></div>` : '<p class="muted">Nothing here yet.</p>'}</section>
     ${e ? epfCheck() : ''}
   </div><div>
-    <section><h2>Plan</h2>${e ? `${pickPlan()}${salaryWords()}<form data-save="epfplan" novalidate>${planFields()}<div class="two" style="margin-top:14px">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div>${saveBar('epfplan')}</form><p><button class="btn" data-act="addsc">Add a salary plan</button></p><p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
+    <section><h2>Plan</h2>${e ? `${pickPlan()}${salaryWords()}<form data-save="epfplan" novalidate>${planFields()}<div class="two" style="margin-top:14px">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div>${saveBar('epfplan')}</form><p><button class="btn" data-act="addsc">Add a salary plan</button></p><p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55</a>.</p>`
       : `<form data-save="acc" novalidate><div class="two">${field('Add each month (RM)', p + '.monthly')}<label>Starting<input type="month" data-p="${p}.start" value="${esc(a.start || '')}"></label>${field('Growth % a year', p + '.rate')}<label>Type${sel(p + '.type', TYPES)}</label></div>${field('Name', p + '.name', { text: true })}${saveBar('acc')}</form><p><button class="link bad" data-act="delacc" data-i="${i}">Remove this account</button></p>`}</section>
   </div></div>`;
 }
@@ -289,7 +289,7 @@ function pageTax() {
   const r = S.payslips.filter(x => x.m.startsWith('2026')), base = { gross: sum(r, 'basic') + sum(r, 'other'), ee: sum(r, 'eeEpf'), so: sum(r, 'eeSocso'), ei: sum(r, 'eeEis'), pcb: sum(r, 'pcb'), sk: sum(r, 'skbbk') }, est = r.filter(x => x.est).length;
   return pick + `<div class="card"><h2>Your 2026 tax</h2><p class="muted">From your ${r.length} payslips${est ? `, ${est} of them an estimate` : ''}. Fill in the reliefs you can prove and the bill updates. An estimate: LHDN or your tax agent has the final word.</p>${taxPanel('2026', base)}</div>`;
 }
-const TOOLS = [['epf', 'EPF to 55 and 60', 'Every salary plan side by side, year by year'], ['calc', 'Salary calculator', 'Any gross pay to take-home, with tax'], ['whatif', 'Invest and save what-if', 'Try amounts without touching your accounts'], ['car', 'Car I can afford', 'Loan length, down payment and instalment']];
+const TOOLS = [['epf', 'EPF to 55', 'Every salary plan side by side, year by year'], ['calc', 'Salary calculator', 'Any gross pay to take-home, with tax'], ['whatif', 'Invest and save what-if', 'Try amounts without touching your accounts'], ['car', 'Car I can afford', 'Loan length, down payment and instalment']];
 const pageTools = () => `<h1>Tools</h1><ul class="list">${TOOLS.map(([k, t, d]) => `<li><a href="#/${k}"><span>${t}<small>${d}</small></span></a></li>`).join('')}<li><a href="#/settings"><span>Settings and backup<small>Your details, back up, restore</small></span></a></li></ul>`;
 const when = t => t ? new Date(t).toLocaleString('en-MY', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
 let cloudVersions = null;

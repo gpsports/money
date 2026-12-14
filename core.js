@@ -182,7 +182,9 @@ function taxFor(y, b) {
   return { full, salOnly, sideCash, cash, due, extraTax: r2(due - salOnly.tax) };
 }
 const epfAcc = () => S.accounts.find(a => a.type === 'epf');
-function epfSettings(endAge = +S.settings.endAge) {
+const OUT_AGE = 55;      // everything is withdrawn at the end of the year you turn 55, after that year's dividend
+const outYear = () => +dobOf().slice(0, 4) + OUT_AGE;
+function epfSettings(endAge = OUT_AGE) {
   const s = S.settings, sc = S.scenarios[S.sel] || S.scenarios[0], b = C.latestBalance(epfAcc(), today()) || { d: today(), v: 0 };
   const [y, m] = addMonth(epfCredited(S, b).thru, 1).split('-').map(Number), k = y * 12 + m - 1;   // first wage month not yet in that balance
   const open = b.p != null ? { p: +b.p, s: +b.s, f: +b.f } : { p: b.v * .75, s: b.v * .15, f: b.v * .10 };

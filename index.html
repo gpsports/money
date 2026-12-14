@@ -45,11 +45,12 @@
   tr.tot td { font-weight:650; border-bottom:0; border-top:1.5px solid var(--ink) } tr.on td { background:var(--tint) } .scrollx, .scroll, .card { overflow-x:auto } .scroll { max-height:520px; overflow:auto } .scroll th { position:sticky; top:0; background:#fff }
   label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--mute); min-width:0 } label.inline { display:inline-flex; flex-direction:row; align-items:center; gap:6px }
   input, select, textarea { font:inherit; font-size:15px; color:var(--ink); background:#fff; border:1px solid #c3ccc7; border-radius:8px; padding:8px 10px; min-width:0; width:100% } input[type=checkbox] { width:16px; height:16px; min-height:0; accent-color:var(--acc) } input[type=range] { padding:0; accent-color:var(--acc); border:0 } h2 select { width:auto; font-size:14px; padding:4px 8px }
-  select { appearance:none; -webkit-appearance:none; padding-right:30px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235d6a64' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat right 11px center } h2 select { padding-right:28px } input[type=date], input[type=month] { -webkit-appearance:none; min-height:41px } .nopage::after { content:'This page could not be drawn. The figures beside it were still read.'; position:absolute; inset:40% 10% auto; text-align:center; color:var(--mute) }
+  select { appearance:none; -webkit-appearance:none; padding-right:30px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%235d6a64' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat right 11px center } h2 select { padding-right:28px; max-width:100%; text-overflow:ellipsis } input[type=date], input[type=month] { -webkit-appearance:none; min-height:41px } .nopage::after { content:'This page could not be drawn. The figures beside it were still read.'; position:absolute; inset:40% 10% auto; text-align:center; color:var(--mute) }
   :focus-visible { outline:3px solid rgba(11,93,70,.4); outline-offset:1px } td input { width:108px; text-align:right; padding:5px 8px; font-size:14px } td input[type=date] { width:150px } td input.wide { width:210px; text-align:left }
   .slip td { padding:3px 0; vertical-align:middle; border:0 } .slip th { padding:16px 0 4px; color:var(--ink); font-weight:600 } .slip input { border-color:transparent } .slip input:hover, .slip input:focus { border-color:#c3ccc7 } .slip .tot td { padding:9px 0; border-top:1.5px solid var(--ink) } .slip td:last-child { padding-right:0 } .slip .tot td:last-child { padding-right:9px }
   .slip input[type=number] { appearance:textfield; -moz-appearance:textfield } .slip input::-webkit-inner-spin-button { display:none } td.nw { white-space:nowrap }
   .plans td { vertical-align:middle } .plans td:first-child { min-width:190px }
+  .res td:first-child { min-width:210px }
   .led td { vertical-align:middle } .phone-only { display:none }
   .two { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:end; margin-bottom:12px } .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:14px 18px; margin:10px 0; align-items:end } .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:30px } .grid2 > * { min-width:0; overflow-x:auto; padding:2px }
   .btn { border:1px solid #c3ccc7; background:#fff; color:var(--ink); font:inherit; font-size:14px; font-weight:600; border-radius:8px; padding:7px 14px; cursor:pointer } .btn:hover { background:var(--side) } .btn.main { background:var(--acc); border-color:var(--acc); color:#fff } .btn.main:hover { background:#094b39 } .btn.wide { width:100%; padding:9px; margin-bottom:12px } .btn:disabled { opacity:.5 }
@@ -86,13 +87,13 @@
 <dialog id="sheet" aria-labelledby="sheet-t"></dialog>
 <dialog id="login" aria-labelledby="login-t"></dialog>
 <div id="dropnote">Drop to attach</div>
-<script src="tables.js?v=9809be5e"></script>
-<script src="calc.js?v=9809be5e"></script>
-<script src="import.js?v=9809be5e"></script>
-<script src="config.js?v=9809be5e"></script>
-<script src="sync.js?v=9809be5e"></script>
-<script src="core.js?v=9809be5e"></script>
-<script src="tools.js?v=9809be5e"></script>
-<script src="app.js?v=9809be5e"></script>
+<script src="tables.js?v=dfb72e2f"></script>
+<script src="calc.js?v=dfb72e2f"></script>
+<script src="import.js?v=dfb72e2f"></script>
+<script src="config.js?v=dfb72e2f"></script>
+<script src="sync.js?v=dfb72e2f"></script>
+<script src="core.js?v=dfb72e2f"></script>
+<script src="tools.js?v=dfb72e2f"></script>
+<script src="app.js?v=dfb72e2f"></script>
 </body>
 </html>

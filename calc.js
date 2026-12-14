@@ -121,9 +121,9 @@ function projectEPF(sc, s) {
   for (let m = 0; ; m++) {
     const k = m + (s.startMonth || 0), y = s.startYear + Math.floor(k / 12), mo = k % 12;
     const ageM = (y - by) * 12 + (mo + 1 - bmo);
-    if (ageM >= s.endAge * 12) break;
-    if (ageM === 55 * 12) { snap[55] = total() + acc; snap.P55 = P; A55 = P + S + F; P = S = F = 0; }
-    if (ageM === 60 * 12) { snap[60] = total() + acc; A55 += EM; EM = 0; }
+    if (y > by + s.endAge) break;                          // runs to December of that year, with the year's dividend in
+    if (ageM === 55 * 12) { snap.share = P + S + F ? P / (P + S + F) : .75; A55 = P + S + F; P = S = F = 0; }
+    if (ageM === 60 * 12) { A55 += EM; EM = 0; }
     const age = ageM / 12, working = y <= by + s.workUntil;      // the whole of the year you turn that age, then retired from January
     const gross = working ? (s.wage ? s.wage(y, mo) : wageAt(sc, m)) : 0;
     const bonus = working && mo === 11 ? gross * (s.bonusMonths || 0) : 0;
@@ -142,12 +142,11 @@ function projectEPF(sc, s) {
       acc = 0;
     }
     tEe += c.ee; tEr += c.er; tDiv += div; tWd += wd;
+    if (mo === 11 && (y === by + 55 || y === by + 60)) snap[y - by] = total();
     rows.push({ y, mo, age, gross, bonus, ee: c.ee, er: c.er, wd, div, P, S, F, A55, EM, bal: total() });
   }
   const final = total() + acc;
   tDiv += acc;
-  if (snap[55] == null && s.endAge <= 55) { snap[55] = final; snap.P55 = P; }
-  if (snap[60] == null && s.endAge <= 60) snap[60] = final;
   return { rows, final, snap, tEe, tEr, tDiv, tWd, years: rows.length / 12 };
 }
 

@@ -107,7 +107,8 @@ function parsePayslip(text) {
   const at = re => L.findIndex(x => re.test(x));
   const block = (a, b) => {
     const i = at(a), out = []; if (i < 0) return out;
-    for (let k = i + 1; k < L.length && !b.test(L[k]); k++) { const v = money(L[k + 1] ?? ''); if (v != null && money(L[k]) == null) { out.push([L[k], v]); k++; } }
+    let label = [];      // a label can run over several lines, e.g. "Basic" + "( before unpaid leave deduction; before" + "pro-rated : RM 3,500.00)"
+    for (let k = i + 1; k < L.length && !b.test(L[k]); k++) { const v = money(L[k]); if (v == null) label.push(L[k]); else if (label.length) { const all = label.join(' '); out.push([all.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim() || all, v]); label = []; } }
     return out;
   };
   const after = re => { const i = at(re); return i < 0 ? null : money(L[i + 1] ?? ''); };

@@ -149,19 +149,66 @@ function pageAccount(id) {
     <section><h2>Statements and balances</h2>${hist ? `<div class="scrollx"><table><tr><th>Date</th><th>Balance (RM)</th>${e ? '<th>Persaraan</th><th>Sejahtera</th><th>Fleksibel</th>' : ''}<th class="l">From</th><th></th></tr>${hist}</table></div>` : '<p class="muted">Nothing here yet.</p>'}</section>
     ${e ? epfCheck() : ''}
   </div><div>
-    <section><h2>Plan</h2>${e ? `<div class="two">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div><label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label>${salaryPlan()}<p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
-      : `<div class="two">${field('Add each month (RM)', p + '.monthly')}<label>Starting<input type="month" data-p="${p}.start" value="${esc(a.start || '')}"></label>${field('Growth % a year', p + '.rate')}<label>Type${sel(p + '.type', TYPES)}</label></div>${field('Name', p + '.name', { text: true })}<p><button class="link bad" data-act="delacc" data-i="${i}">Remove this account</button></p>`}</section>
+    <section><h2>Plan</h2>${e ? `${pickPlan()}${salaryWords()}<form data-save="epfplan" novalidate>${planFields()}<div class="two" style="margin-top:14px">${field('Dividend % a year', 'settings.divRate')}${field('Fleksibel withdrawal a month', 'settings.flexWd')}</div>${saveBar('epfplan')}</form><p><button class="btn" data-act="addsc">Add a salary plan</button></p><p class="muted">EPF added 6.30% for 2024 and 6.15% for 2025. <a href="#/epf">See the full projection to 55 and 60</a>.</p>`
+      : `<form data-save="acc" novalidate><div class="two">${field('Add each month (RM)', p + '.monthly')}<label>Starting<input type="month" data-p="${p}.start" value="${esc(a.start || '')}"></label>${field('Growth % a year', p + '.rate')}<label>Type${sel(p + '.type', TYPES)}</label></div>${field('Name', p + '.name', { text: true })}${saveBar('acc')}</form><p><button class="link bad" data-act="delacc" data-i="${i}">Remove this account</button></p>`}</section>
   </div></div>`;
 }
 // The chosen salary plan in words and year by year, with its numbers open to change.
-function salaryPlan() {
-  const sc = scenario(), i = S.scenarios.indexOf(sc), p = `scenarios.${i}`, bump = sc.bumpAfter !== '' && sc.bumpAfter != null && +sc.bump, years = [];
+function salaryWords() {
+  const sc = scenario(), bump = sc.bumpAfter !== '' && sc.bumpAfter != null && +sc.bump, years = [];
   for (let y = 0; y < 40; y++) { const w = C.wageAt(sc, y * 12 + 11); if (y && w === years.at(-1)[1]) break; years.push([2027 + y, w]); }
   const top = years.at(-1), grows = years.length > 1;
   return `<p>Starts at ${f0(sc.start)} in January 2027${bump ? `, then ${f0(sc.bump)} after ${sc.bumpAfter} month${+sc.bumpAfter === 1 ? '' : 's'}` : ''}. ${grows ? `Goes up ${+sc.growth}% every January and stays at ${f0(top[1])} from ${top[0]}.` : 'No yearly raise.'}</p>
     ${grows ? `<details><summary>Salary each year</summary><table>${years.map(([y, w]) => `<tr><td>${y}</td><td>${f0(w)}</td></tr>`).join('')}</table></details>` : ''}
-    <details data-keep="plan"><summary>Change this plan</summary><div class="two" style="margin-top:10px">${field('Starting salary (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}${field('Name', p + '.name', { text: true })}</div></details>
-    <p><button class="btn" data-act="addsc">Add a salary plan</button></p>`;
+`;
+}
+const planFields = () => { const p = `scenarios.${S.scenarios.indexOf(scenario())}`; return `<details data-keep="plan"><summary>Change this salary plan</summary><div class="two" style="margin-top:10px">${field('Salary from January 2027 (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}${field('Name', p + '.name', { text: true })}</div></details>`; };
+const pickPlan = () => `<label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label>`;
+
+// ---------- Save buttons ----------
+// Figures inside <form data-save> change nothing until Save is pressed. A draft survives a redraw, and leaving it asks first.
+let lastSaved = {};
+const saveBar = id => `<div class="savebar"><button class="btn main" disabled>Save changes</button><span role="status">${lastSaved.id === id ? `<b class="good">Saved ${esc(when(lastSaved.at))}</b>` : ''}</span></div>`;
+const draft = () => document.querySelector('#app form.dirty');
+function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar button').disabled = false; f.querySelector('.savebar span').textContent = 'Not saved yet'; preview(f); }
+const planName = s => { const n = v => (+v).toLocaleString('en-MY'); return `${n(s.start)}${+s.bump && s.bumpAfter !== '' ? ` then ${n(s.bump)} after ${s.bumpAfter} month${+s.bumpAfter === 1 ? '' : 's'}` : ''}, ${+s.growth ? `+${+s.growth}% a year${+s.cap ? ' to ' + n(s.cap) : ''}` : 'no raises'}`; };
+function saveForm(f) {
+  const vals = [...f.elements].filter(e => e.dataset.p).map(e => [e.dataset.p, e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value]);
+  const bad = vals.find(([p, v]) => (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
+  if (bad) { const el = [...f.elements].find(e => e.dataset.p === bad[0]); el.closest('details')?.setAttribute('open', ''); f.querySelector('.savebar span').innerHTML = `<b class="bad">Check "${esc(el.closest('label').firstChild.textContent.trim())}"</b>`; el.focus(); return false; }
+  const auto = S.scenarios.map(x => x.name === planName(x));                             // a name that only describes the numbers follows them
+  for (const [p, v] of vals) set(S, p, v);
+  S.scenarios.forEach((x, i) => { if (auto[i] && !vals.some(([p, v]) => p === `scenarios.${i}.name` && v !== x.name) || !x.name) x.name = planName(x); });
+  f.classList.remove('dirty'); lastSaved = { id: f.dataset.save, at: new Date().toISOString() }; save(); cloud.run(); return true;
+}
+// Before anything that would drop a draft. false = stay here.
+function settle() { const f = draft(); if (!f) return true; if (!confirm('You have changes that are not saved. Save them now? Cancel discards them.')) { f.classList.remove('dirty'); return true; } return saveForm(f); }
+
+// ---------- 2027 salary forecast ----------
+const flat = g => ({ start: +g, growth: 0, bump: '', bumpAfter: '', cap: '' });
+function payForecast() {
+  const sc = scenario(), p = `scenarios.${S.scenarios.indexOf(sc)}`, y = year2027(sc), A = +S.settings.cmpA, B = +S.settings.cmpB, a = year2027(flat(A)), b = year2027(flat(B));
+  const row = (l, f, cls = '') => `<tr class="${cls}"><td>${l}</td><td>${n2(f(a))}</td><td>${n2(f(b))}</td><td>${n2(f(b) - f(a))}</td></tr>`, m0 = k => x => x.months[0][k];
+  return `<header class="top"><div><p class="lbl">Forecast take-home a month, 2027</p><p class="fig">${fmt(y.net / 12)}</p><p class="muted">from ${fmt(y.gross / 12)} a month before deductions${sc.bump && sc.bumpAfter !== '' || +S.settings.bonusMonths ? ', averaged over the year' : ''}</p></div>
+    <div class="then"><p class="lbl">Take-home for 2027</p><p class="fig2">${fmt(y.net)}</p><p class="muted">${fmt(y.gross)} earned, ${fmt(y.pcb)} tax, ${fmt(y.ee + y.er)} into EPF</p></div></header>
+  <div class="cols pay"><div><section><h2>Your 2027 salary</h2>${pickPlan()}
+      <form data-save="salary" novalidate><p class="acts">${[[A, '', ''], [B, '', ''], [A, B, 3]].map(([s, u, n]) => `<button type="button" class="btn" data-fill="${s}|${u}|${n}">${f0(s)}${u ? `, then ${f0(u)} after ${n} months` : ' all year'}</button>`).join(' ')}</p>
+        <div class="two">${field('Salary from January (RM)', p + '.start')}${field('Bonus in December (months)', 'settings.bonusMonths')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}</div>
+        <p class="cmp" data-preview></p>${saveBar('salary')}</form>
+      <p class="muted">Saving updates this salary plan everywhere: EPF, tax and car. Raises after 2027 are on the <a href="#/acc/epf">EPF page</a>.${+S.settings.bonusMonths ? ' Extra tax on the bonus is not deducted here; it shows in your Tax page bill.' : ''}</p></section></div>
+    <div><section><h2>${f0(A)} or ${f0(B)}?</h2><table><tr><th>A month</th><th>${f0(A)}</th><th>${f0(B)}</th><th>Change</th></tr>${row('Your EPF', m0('eeEpf'))}${row('SOCSO', m0('socsoEe'))}${row('SKBBK', m0('skbbk'))}${row('EIS', m0('eisEe'))}${row('Income tax (PCB)', m0('pcb'))}${row('Take-home', m0('net'), 'tot')}
+        <tr><th colspan="4" class="l">For the year</th></tr>${row('Take-home', x => x.net)}${row('Income tax', x => x.pcb)}${row('Into EPF, you and employer', x => x.ee + x.er)}</table>
+      <form data-save="cmp" novalidate><div class="two" style="margin-top:14px">${field('Compare (RM)', 'settings.cmpA')}${field('With (RM)', 'settings.cmpB')}</div>${saveBar('cmp')}</form>
+      <p class="muted">${S.settings.b27 ? 'Tax uses the announced Budget 2027 changes, which are not law yet, so HR may deduct a little more at first.' : 'Tax uses the 2026 rules.'} <a href="#/tax">Change this on the Tax page</a>.</p></section></div></div>
+  <section><h2>Month by month</h2><div class="scrollx"><table><tr><th>Month</th><th>Salary</th><th>Your EPF</th><th>SOCSO, SKBBK, EIS</th><th>Tax</th><th>Take-home</th><th>Employer EPF</th></tr>${y.months.map((m, i) => `<tr><td class="nw">${MON[i]} 2027</td><td>${n2(m.gross)}</td><td>${n2(m.eeEpf)}</td><td>${n2(m.socsoEe + m.skbbk + m.eisEe)}</td><td>${n2(m.pcb)}</td><td><b>${n2(m.net)}</b></td><td>${n2(m.erEpf)}</td></tr>`).join('')}
+    <tr class="tot"><td>2027</td><td>${n2(y.gross)}</td><td>${n2(y.ee)}</td><td>${n2(y.so + y.sk + y.ei)}</td><td>${n2(y.pcb)}</td><td>${n2(y.net)}</td><td>${n2(y.er)}</td></tr></table></div></section>`;
+}
+// What the typed salary would mean, before it is saved.
+function preview(f) {
+  const out = f.querySelector('[data-preview]'); if (!out) return; const v = k => [...f.elements].find(e => e.dataset.p?.endsWith('.' + k))?.value ?? '';
+  if (!(+v('start') > 0)) { out.textContent = ''; return; }
+  const keep = S.settings.bonusMonths; S.settings.bonusMonths = +v('bonusMonths') || 0; const y = year2027({ ...scenario(), start: +v('start'), bump: v('bump') === '' ? '' : +v('bump'), bumpAfter: v('bumpAfter') === '' || v('bump') === '' ? '' : +v('bumpAfter') }); S.settings.bonusMonths = keep;
+  out.textContent = `Take-home would be ${fmt(y.net / 12)} a month, ${fmt(y.net)} for 2027.`;
 }
 function epfMonths(led) {
   if (!led.length) return '<section><h2>Month by month</h2><p class="muted">Attach your KWSP member statement (Penyata Ahli) and every contribution and withdrawal is listed here.</p></section>';
@@ -196,28 +243,41 @@ function slipEpf(r) {
     diff: `This payslip says employer ${n2(r.erEpf)} and you ${n2(r.eeEpf)}, but KWSP received ${n2(e.er)} and ${n2(e.ee)} on ${e.d ? niceDate(e.d) : ''}. Ask HR.`, missing: `${tot} was due by ${niceDate(e.due)} but is not on your latest KWSP statement. Ask HR.`,
     due: `${tot} is due by ${niceDate(e.due)}. Attach your next KWSP statement to confirm it.`, none: 'Attach your KWSP statement to check that this contribution arrived.' }[e.state]}</p>`;
 }
-function pagePay() {
+const pagePay = () => `<div class="seg" role="group" aria-label="Pay">${[['slips', 'Payslips'], ['2027', '2027 forecast']].map(([k, t]) => `<button data-set="payView" data-v="${k}" aria-pressed="${S.payView === k}">${t}</button>`).join('')}</div>` + (S.payView === '2027' ? payForecast() : pagePayslips());
+const grossOf = r => +r.basic + +(r.other || 0) + +r.claims;
+// The year from gross to take-home. Estimated months stay in their own column until a payslip confirms them.
+function yearSummary(rows) {
+  const ok = rows.filter(r => !r.est), est = rows.filter(r => r.est), both = ok.length && est.length;
+  const line = (l, f, cls = '', sign = 1) => sum(rows, f) || cls ? `<tr class="${cls}"><td>${l}</td>${both ? `<td>${n2(sign * sum(ok, f))}</td><td>${n2(sign * sum(est, f))}</td>` : ''}<td>${n2(sign * sum(rows, f))}</td></tr>` : '';
+  return `<section><h2>${S.slYear}, from gross to take-home</h2><div class="scrollx"><table class="yr"><tr><th>${rows.length} months</th>${both ? `<th>Confirmed (${ok.length})</th><th>Estimate (${est.length})</th>` : ''}<th>${both ? 'Total' : est.length ? 'Estimate' : 'Confirmed'}</th></tr>
+    ${line('Salary', 'basic')}${line('Bonus or allowance', 'other')}${line('Claims paid back to you', 'claims')}${line('Gross income', grossOf, 'tot')}
+    ${line('Your EPF', 'eeEpf', '', -1)}${line('Income tax (PCB)', 'pcb', '', -1)}${line('SOCSO, EIS, SKBBK', r => +r.eeSocso + +r.eeEis + +r.skbbk, '', -1)}${line('Other deductions', r => +(r.otherDed || 0), '', -1)}${line('Take-home', slipNet, 'tot')}</table></div>
+    ${sum(rows, 'claims') ? `<p class="muted">Claims are your own spending paid back, so your taxable income is ${fmt(sum(rows, r => +r.basic + +(r.other || 0)))}.</p>` : ''}</section>`;
+}
+function pagePayslips() {
   const years = [...new Set(S.payslips.map(r => r.m.slice(0, 4)))].sort(), all = [...S.payslips].sort((a, b) => b.m.localeCompare(a.m));
   if (!years.includes(S.slYear)) S.slYear = years.at(-1) || today().slice(0, 4);
   const rows = all.filter(r => r.m.startsWith(S.slYear)), r = rows.find(x => x.m === S.month) || rows.find(x => !x.est) || rows[0];
   if (!r) return `<h1>Pay</h1><p class="muted">Attach your first payslip to start.</p><p><button class="btn main" data-act="attach">Attach payslips</button></p>`;
-  const i = S.payslips.indexOf(r), earn = +r.basic + +r.claims + +(r.other || 0), net = slipNet(r), line = k => `<tr><td>${SLIP_KEYS[k]}</td><td>${inp(`payslips.${i}.${k}`, { attr: `aria-label="${SLIP_KEYS[k]}"` })}</td></tr>`;
+  const i = S.payslips.indexOf(r), earn = +r.basic + +r.claims + +(r.other || 0), net = slipNet(r), line = k => `<tr><td>${SLIP_KEYS[k]}</td><td>${r.est ? inp(`payslips.${i}.${k}`, { attr: `aria-label="${SLIP_KEYS[k]}"` }) : n2(r[k])}</td></tr>`;
   const parts = [['Take-home', net, '#0b5d46'], ['Your EPF', +r.eeEpf, '#257de0'], ['Income tax', +r.pcb, '#f47230'], ['SOCSO, EIS, SKBBK' + (+r.otherDed ? ', other' : ''), +r.eeSocso + +r.eeEis + +r.skbbk + +(r.otherDed || 0), '#8a8f8c']].filter(p => p[1] > 0);
   const last = [...rows].reverse().filter(x => x.ytd).at(-1), got = last ? sum(rows.filter(x => x.m <= last.m), x => +x.basic + +x.claims + +(x.other || 0)) : 0, gap = last ? r2(got - last.ytd.gross) : 0;
   return `
   <header class="top"><div><p class="lbl">Take-home, ${mLabel(r.m)}${r.est ? ' <span class="tag">Estimate</span>' : ''}</p><p class="fig">${fmt(net)}</p><p class="muted">from ${fmt(earn)} earned</p></div>
-    <div class="then"><p class="lbl">Take-home in ${S.slYear}</p><p class="fig2">${fmt(sum(rows, slipNet))}</p><p class="muted">${rows.length} months${rows.some(x => x.est) ? ` (${rows.filter(x => x.est).length} estimated)` : ''}, ${fmt(sum(rows, 'pcb'))} tax, ${fmt(sum(rows, x => +x.eeEpf + +x.erEpf))} into EPF</p></div></header>
+    <div class="then"><div class="pair"><div><p class="lbl">Gross income in ${S.slYear}</p><p class="fig2">${fmt(sum(rows, grossOf))}</p></div><div><p class="lbl">Take-home in ${S.slYear}</p><p class="fig2">${fmt(sum(rows, slipNet))}</p></div></div><p class="muted">${rows.length} months${rows.some(x => x.est) ? ` (${rows.filter(x => x.est).length} estimated)` : ''}, ${fmt(sum(rows, 'pcb'))} tax, ${fmt(sum(rows, x => +x.eeEpf + +x.erEpf))} into EPF</p></div></header>
   <div class="split" role="img" aria-label="${parts.map(p => `${p[0]} ${fmt(p[1])}`).join(', ')}">${parts.map(p => `<i style="flex:${p[1]};background:${p[2]}"></i>`).join('')}</div>
   <div class="legend">${parts.map(p => `<span><i class="sq" style="background:${p[2]}"></i>${p[0]} <b>${fmt(p[1])}</b> ${(100 * p[1] / earn).toFixed(0)}%</span>`).join('')}</div>
+  ${yearSummary(rows)}
   <div class="cols pay"><div><section><h2>Months ${years.length > 1 ? sel('slYear', years.map(y => [y, y])) : S.slYear}</h2>
-      <ul class="list months">${rows.map(x => `<li><button data-set="month" data-v="${x.m}" aria-pressed="${x === r}"><span>${mLabel(x.m)}<small>${x.est ? 'Estimate' : x.src ? 'From payslip' : 'Typed'}${x.est ? '' : { ok: ' · <span class="good">EPF matches</span>', diff: ' · <span class="bad">EPF differs</span>', missing: ' · <span class="bad">EPF not received</span>', due: ' · EPF due', none: '' }[epfMatch(S, x).state]}</small></span><b>${n2(slipNet(x))}</b></button></li>`).join('')}</ul>
-      <p><button class="btn main" data-act="attach">Attach payslips</button> <button class="btn" data-act="addslip">Add a month by hand</button></p>
+      <ul class="list months">${rows.map(x => `<li><button data-set="month" data-v="${x.m}" aria-pressed="${x === r}"><span>${mLabel(x.m)}<small>${x.est ? '<span class="warn">Estimate, no payslip yet</span>' : 'Confirmed by payslip'}${x.est ? '' : { ok: ' · <span class="good">EPF matches</span>', diff: ' · <span class="bad">EPF differs</span>', missing: ' · <span class="bad">EPF not received</span>', due: ' · EPF due', none: '' }[epfMatch(S, x).state]}</small></span><b>${n2(slipNet(x))}</b></button></li>`).join('')}</ul>
+      <p><button class="btn main" data-act="attach">Attach payslips</button> <button class="btn" data-act="addslip">Add an estimated month</button></p>
       ${last ? `<p class="${Math.abs(gap) < .01 ? 'good' : 'bad'}">${Math.abs(gap) < .01 ? `Complete: matches the ${fmt(last.ytd.gross)} year-to-date on your ${mLabel(last.m)} payslip.` : `${fmt(Math.abs(gap))} ${gap < 0 ? 'missing' : 'too much'} against the year-to-date on your ${mLabel(last.m)} payslip. Check for a missing month.`}</p>` : '<p class="muted">Attach a payslip to check these months against its year-to-date total.</p>'}
       ${(m => m.length ? `<p class="${m.every(s => s === 'ok' || s === 'due') ? 'good' : 'bad'}">EPF: ${m.filter(s => s === 'ok').length} of ${m.length} months match your KWSP statement${m.includes('due') ? `, ${m.filter(s => s === 'due').length} not due yet` : ''}. <a href="#/acc/epf">See the check</a></p>` : '')(rows.filter(x => !x.est).map(x => epfMatch(S, x).state).filter(s => s !== 'none'))}</section></div>
-    <div><section><h2>${mLabel(r.m)} payslip</h2><table class="slip"><tr><th colspan="2">Earned</th></tr>${['basic', 'claims', 'other'].map(line).join('')}<tr><th colspan="2">Taken off</th></tr>${['eeEpf', 'eeSocso', 'eeEis', 'skbbk', 'pcb', 'otherDed'].map(line).join('')}
-      <tr class="tot"><td>Take-home</td><td>${n2(net)}</td></tr><tr><th colspan="2">Paid by your employer on top</th></tr>${['erEpf', 'erSocso', 'erEis', 'hrdf'].map(line).join('')}</table>
+    <div><section><h2>${mLabel(r.m)} ${r.est ? '<span class="tag">Estimate</span>' : '<span class="tag ok">Confirmed</span>'}</h2>
+      ${r.est ? `<div class="note warn"><b>Not confirmed yet.</b> Attach the ${mLabel(r.m)} payslip and the app reads the real figures, checks that they add up, and confirms the month.<p><button class="btn main" data-act="attach">Attach ${mLabel(r.m)} payslip</button></p></div><form data-save="est" novalidate>` : ''}<table class="slip ${r.est ? '' : 'fixed'}"><tr><th colspan="2">Earned</th></tr>${['basic', 'claims', 'other'].map(line).join('')}<tr><th colspan="2">Taken off</th></tr>${['eeEpf', 'eeSocso', 'eeEis', 'skbbk', 'pcb', 'otherDed'].map(line).join('')}
+      <tr class="tot"><td>Take-home</td><td>${n2(net)}</td></tr><tr><th colspan="2">Paid by your employer on top</th></tr>${['erEpf', 'erSocso', 'erEis', 'hrdf'].map(line).join('')}</table>${r.est ? saveBar('est') + '</form>' : ''}
       ${r.est ? '' : slipEpf(r)}
-      <p>${r.fileId ? `<button class="link" data-act="openfile" data-id="${esc(r.fileId)}">Open ${esc(r.src)}</button> · ` : ''}<label class="inline"><input type="checkbox" data-p="payslips.${i}.est" ${r.est ? 'checked' : ''}> This is an estimate</label> · <button class="link bad" data-act="delslip" data-i="${i}">Delete month</button></p></section></div></div>`;
+      <p>${r.fileId ? `<button class="link" data-act="openfile" data-id="${esc(r.fileId)}">Open ${esc(r.src)}</button> · ` : ''}${r.est ? '' : 'Figures are locked to this payslip. To correct them, attach the right one. · '}<button class="link bad" data-act="delslip" data-i="${i}">Delete month</button></p></section></div></div>`;
 }
 
 // ---------- tax and tools ----------
@@ -318,7 +378,7 @@ function showItem() {
     const ok = it.list.filter(x => !x.issues.length).length;
     dlg().innerHTML = head('Payslips') + `<div class="scrollx"><table><tr><th>Month</th><th>Earned</th><th>Take-home</th><th class="l">Check</th></tr>${it.list.map(x => {
       const old = S.payslips.find(r => r.m === x.row.m), diff = old ? Object.entries(SLIP_KEYS).filter(([k]) => Math.abs((+old[k] || 0) - x.row[k]) > .005).map(([k, l]) => `${l} ${n2(old[k])} → ${n2(x.row[k])}`) : [];
-      return `<tr><td>${x.row.m ? mLabel(x.row.m) : 'Unknown'}<small>${esc(x.file.name)}</small></td><td>${n2(x.row.basic + x.row.claims + x.row.other)}</td><td><b>${n2(slipNet(x.row))}</b></td><td class="l wrap">${x.issues.length ? `<span class="bad">Will not be saved. ${esc(x.issues.join('; '))}</span>` : `<span class="good">Adds up.</span> ${!old ? 'New month.' : diff.length ? `${old.est ? 'Replaces your estimate' : 'Changes what you saved'}: ${esc(diff.join('; '))}` : old.est ? 'Confirms your estimate.' : 'Same as saved.'}${x.extra.length ? ` Also found: ${esc(x.extra.join(', '))}.` : ''}`}</td></tr>`; }).join('')}</table></div>
+      return `<tr><td>${x.row.m ? mLabel(x.row.m) : 'Unknown'}<small>${esc(x.file.name)}</small></td><td>${n2(x.row.basic + x.row.claims + x.row.other)}</td><td><b>${n2(slipNet(x.row))}</b></td><td class="l wrap">${x.issues.length ? `<span class="bad">Will not be saved. ${esc(x.issues.join('; '))}</span>` : `<span class="good">Adds up.</span> ${!old ? 'New month.' : diff.length ? `${old.est ? 'Replaces your estimate' : 'Changes what you saved'}: ${esc(diff.join('; '))}` : old.est ? 'Confirms your estimate.' : 'Same as saved.'}${old?.est ? ' Saving marks this month confirmed.' : ''}${x.extra.length ? ` Also found: ${esc(x.extra.join(', '))}.` : ''}`}</td></tr>`; }).join('')}</table></div>
       <div class="sf">${ok ? `<button class="btn main" data-act="saveslips">Save ${ok} payslip${ok > 1 ? 's' : ''}</button>` : ''}<button class="btn" data-act="skip">${ok ? 'Skip' : 'Close'}</button></div>`;
     return;
   }
@@ -393,17 +453,20 @@ function newAccount(name, type) { const used = S.accounts.map(a => a.color), a =
 // ---------- shell ----------
 const view = () => location.hash.slice(2) || 'overview';
 const on = (...v) => v.some(x => view() === x || view().startsWith(x + '/')) ? 'aria-current="page"' : '';
-const typing = () => !!document.activeElement?.matches('#app input:not([type=checkbox]):not([type=range]), #app textarea');
+// Only counts while there is something typed that is not kept yet, so a box left selected never holds up syncing.
+const typing = () => { const e = document.activeElement; return !!e?.matches('#app input:not([type=checkbox]):not([type=range]), #app textarea') && e.value !== e.defaultValue; };
 // A page that fails must never look like lost data: say so, and offer the way back.
 function render() {
   try { renderPage(); } catch (e) {
     console.error(e); document.getElementById('app').innerHTML = `<h1>This page could not open</h1><p>Your figures are still saved. Go back to an earlier version, or save a backup first.</p><p><button class="btn main" data-act="goback" data-i="0">Use the last earlier version</button> <button class="btn" data-act="export">Back up</button></p><p class="muted">${esc(e.message)}</p>`;
   }
 }
+const keepDraft = () => { const f = draft(); return f && { id: f.dataset.save, vals: [...f.elements].filter(e => e.dataset.p).map(e => [e.dataset.p, e.value]) }; };
+function bringBack(d) { const f = d && document.querySelector(`#app form[data-save="${d.id}"]`); if (!f) return; for (const [p, v] of d.vals) { const e = [...f.elements].find(x => x.dataset.p === p); if (e) e.value = v; } markDraft(f); }
 const opened = new Set();   // panels left open stay open when a figure inside them changes
 document.addEventListener('toggle', e => { const k = e.target.dataset?.keep; if (k && e.target.isConnected) e.target.open ? opened.add(k) : opened.delete(k); }, true);
 function renderPage() {
-  const v = view(), keep = document.activeElement?.dataset?.p; PLOTS = [];
+  const v = view(), keep = document.activeElement?.dataset?.p, typed = keepDraft(); PLOTS = [];
   document.getElementById('side').innerHTML = `<a class="brand" href="#/overview">Money</a><button class="btn main wide" data-act="attach">Attach statement</button>
     <a href="#/overview" ${on('overview')}><span>Overview</span></a>
     <h3>Accounts</h3>${S.accounts.map(a => `<a href="#/acc/${esc(a.id)}" ${on('acc/' + a.id)}><i class="dot" style="background:${colorOf(a)}"></i><span>${esc(a.name)}</span><b>${short(C.latestBalance(a, today())?.v || 0)}</b></a>`).join('')}<button class="add" data-act="addacc">Add an account</button>
@@ -414,9 +477,10 @@ function renderPage() {
   document.getElementById('app').innerHTML = `${notice ? `<p class="note warn" role="alert">${esc(notice)}</p>` : ''}${cloud.configured ? '<a href="#/settings" class="sync phone-only"></a>' : ''}` + (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : (pages[v] || pageOverview)());
   if (v === 'tools') document.querySelector('#app .list').insertAdjacentHTML('afterbegin', '<li><a href="#/tax"><span>Tax<small>Your 2026 bill and the 2027 plan</small></span></a></li>');
   document.querySelectorAll('details[data-keep]').forEach(d => { d.open = opened.has(d.dataset.keep); });
-  drawPlots(); showStatusText(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
+  bringBack(typed); drawPlots(); showStatusText(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
 }
-addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
+addEventListener('beforeunload', e => { if (draft()) e.preventDefault(); });
+addEventListener('hashchange', () => { const f = draft(); if (f && !settle()) f.classList.remove('dirty'); if (lastSaved.at && Date.now() - new Date(lastSaved.at) > 3000) lastSaved = {}; render(); scrollTo(0, 0); });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawPlots, 120); });
 
 document.addEventListener('change', e => {
@@ -426,12 +490,15 @@ document.addEventListener('change', e => {
     return;
   }
   if (!p) return;
+  if (el.closest('form[data-save]')) return markDraft(el.closest('form'));
+  if (['sel', 'slYear'].includes(p) && !settle()) { render(); return; }
   let v = el.type === 'checkbox' ? el.checked : el.value;
   if (el.type === 'number' || el.type === 'range') v = v === '' ? '' : +v;
   if (v === 'true') v = true; else if (v === 'false') v = false;
   set(S, p, v); save(); setTimeout(render);   // after the browser has moved focus, so Tab keeps working
 });
 document.addEventListener('input', e => {
+  if (e.target.closest('form[data-save]')) return markDraft(e.target.closest('form'));
   const el = e.target, d = Q?.items[Q.i]; if (!el.form?.hasAttribute('data-read') || !d) return;
   if (['v', 'p', 's', 'f'].includes(el.name)) { d.val[el.name] = el.value === '' ? undefined : +el.value; delete d.pick[el.name]; if (el.name !== 'v' && ['p', 's', 'f'].every(k => d.val[k] != null)) { d.val.v = r2(d.val.p + d.val.s + d.val.f); delete d.pick.v; } syncDoc(d); }
   if (['date', 'fx', 'newname'].includes(el.name)) { d[el.name] = el.value; syncDoc(d); }
@@ -441,7 +508,8 @@ document.addEventListener('focusin', e => { const d = Q?.items[Q.i]; if (d && ['
 document.addEventListener('click', async e => {
   const am = e.target.closest('.amt'), d = Q?.items[Q.i];
   if (am && d) { const a = d.found.find(x => x.key === am.dataset.key), k = d.focus || 'v'; d.val[k] = a.v; d.pick[k] = a.key; if (isEpf(d) && k !== 'v' && ['p', 's', 'f'].every(q => d.val[q] != null)) { d.val.v = r2(d.val.p + d.val.s + d.val.f); delete d.pick.v; } d.clicked = true; syncDoc(d); return; }
-  const st = e.target.closest('[data-set]'); if (st) { S[st.dataset.set] = st.dataset.v; save(); render(); document.querySelector(`[data-set="${st.dataset.set}"][data-v="${st.dataset.v}"]`)?.focus(); return; }
+  const st = e.target.closest('[data-set]'); if (st) { if (['payView', 'month', 'slYear'].includes(st.dataset.set) && !settle()) return; S[st.dataset.set] = st.dataset.v; save(); render(); document.querySelector(`[data-set="${st.dataset.set}"][data-v="${st.dataset.v}"]`)?.focus(); return; }
+  const fill = e.target.closest('[data-fill]'); if (fill) { const f = fill.closest('form'), [x, u, n] = fill.dataset.fill.split('|'); for (const e of f.elements) { const k = e.dataset.p?.split('.').pop(); if (k === 'start') e.value = x; if (k === 'bump') e.value = u; if (k === 'bumpAfter') e.value = n; } return markDraft(f); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const i = +b.dataset.i, a = b.dataset.act;
   if (a === 'attach') return pickFiles(b.dataset.acc || (view().startsWith('acc/') ? view().slice(4) : ''));
@@ -476,6 +544,7 @@ document.addEventListener('click', async e => {
   if (a === 'delslip') { if (!confirm(`Delete ${mLabel(S.payslips[i].m)}?`)) return; S.payslips.splice(i, 1); }
   if (a === 'addwd') S.withdrawals.push({ d: today(), a: +S.settings.flexWd || 0 });
   if (a === 'delwd') S.withdrawals.splice(i, 1);
+  if (a === 'addsc' && !settle()) return;
   if (a === 'addsc') { S.scenarios.push({ ...scenario(), name: `My plan ${S.scenarios.length + 1}` }); S.sel = S.scenarios.length - 1; opened.add('plan'); }
   if (a === 'delsc' && S.scenarios.length > 1) { S.scenarios.splice(i, 1); S.sel = Math.min(+S.sel, S.scenarios.length - 1); }
   if (a === 'reset') { if (!confirm(`Reset all figures${cloud.state.in ? ', on every device you use' : ''}? You can undo this from Earlier versions.`)) return; replaceAll({}, 'Before a reset'); render(); return; }
@@ -489,6 +558,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const form = e.target;
+  if (form.hasAttribute('data-save')) { if (saveForm(form)) render(); return; }
   if (form.hasAttribute('data-read')) return saveDoc(Q.items[Q.i]);
   if (form.hasAttribute('data-login')) {
     const say = form.querySelector('.cmp'), go = form.querySelector('.main'); go.disabled = true; say.textContent = 'Signing in…';
@@ -511,12 +581,12 @@ dlg().addEventListener('cancel', e => { e.preventDefault(); if (Q) finish(); });
 // ---------- keep every copy current ----------
 const cloud = makeSync({
   config: CLOUD, fetch: (...a) => fetch(...a), store: { get: k => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) },
-  read: () => S, isBlank: isEmpty, busy: () => typing() || !!Q, device: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'browser', onStatus: () => showStatus(),
+  read: () => S, isBlank: isEmpty, busy: () => typing() || !!Q || !!draft(), device: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'browser', onStatus: () => showStatus(),
   apply: d => { if (!isEmpty()) keepVersion('Before syncing', JSON.stringify(S)); const st = upgrade({ ...Object.fromEntries(VIEW_KEYS.map(k => [k, S[k]])), ...d }); repair(st); S = st; store(); render(); },
   lock: f => navigator.locks ? navigator.locks.request('money-sync', { ifAvailable: true }, l => l ? f() : false) : f(),
   files: { ids: () => [...S.payslips, ...S.accounts.flatMap(a => a.balances)].map(x => x.fileId).filter(Boolean), get: getFile, put: putFile },
 });
-addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { S = read(e.newValue); if (!typing()) render(); } catch { } });   // the same app open in another tab
+addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { S = read(e.newValue); if (!typing() && !draft()) render(); } catch { } });   // the same app open in another tab
 addEventListener('online', () => cloud.run()); addEventListener('focus', () => cloud.run());
 document.addEventListener('visibilitychange', () => cloud.run());   // leaving: send the last change; coming back: fetch the newest
 setInterval(() => { if (!document.hidden) cloud.run(); }, 60000);

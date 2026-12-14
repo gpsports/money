@@ -2,7 +2,7 @@
 // Each save names the version it was based on, so two devices can never silently overwrite each other: the second one fetches,
 // merges and tries again. Every save is a commit, so GitHub keeps the full history.
 const SCHEMA = 1;                                    // raise when saved data changes shape in a way older app versions cannot read
-const VIEW_KEYS = ['horizon', 'slYear', 'month', 'detail', 'taxYear', 'tab', 'plan', 'calc'];   // what a screen is showing stays on that device
+const VIEW_KEYS = ['payView', 'horizon', 'slYear', 'month', 'detail', 'taxYear', 'tab', 'plan', 'calc'];   // what a screen is showing stays on that device
 
 const same = (a, b) => a === b || (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)
   && Object.keys(a).filter(k => a[k] !== undefined).length === Object.keys(b).filter(k => b[k] !== undefined).length && Object.keys(a).every(k => same(a[k], b[k])));

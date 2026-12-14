@@ -52,7 +52,9 @@
   .led td { vertical-align:middle } .phone-only { display:none }
   .two { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:end; margin-bottom:12px } .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr)); gap:14px 18px; margin:10px 0; align-items:end } .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:30px } .grid2 > * { min-width:0; overflow-x:auto; padding:2px }
   .btn { border:1px solid #c3ccc7; background:#fff; color:var(--ink); font:inherit; font-size:14px; font-weight:600; border-radius:8px; padding:7px 14px; cursor:pointer } .btn:hover { background:var(--side) } .btn.main { background:var(--acc); border-color:var(--acc); color:#fff } .btn.main:hover { background:#094b39 } .btn.wide { width:100%; padding:9px; margin-bottom:12px } .btn:disabled { opacity:.5 }
-  a.btn { text-decoration:none }
+  .pair { display:flex; flex-wrap:wrap; gap:10px 34px }
+  .tag.ok { color:var(--good); background:var(--tint) } .warn:not(.note):not(a) { color:var(--warn) } .slip.fixed td { padding:8px 0 } .slip.fixed tr.tot td:last-child { padding-right:0 } .cols .btn { margin-bottom:6px } form[data-save=salary] { margin-top:12px }
+  a.btn { text-decoration:none } .savebar { display:flex; align-items:center; gap:12px; margin:14px 0 } .savebar .btn { min-height:40px } form.dirty .savebar span { color:var(--warn); font-weight:600 } form [data-fill] { margin-bottom:6px }
   .link { border:0; background:none; padding:0; font:inherit; font-size:14px; color:var(--acc); text-decoration:underline; cursor:pointer } .link.bad { color:var(--bad) } .x { border:0; background:none; color:var(--mute); cursor:pointer; width:28px; height:28px; border-radius:7px; font-size:13px } .x:hover { background:#f6e4e2; color:var(--bad) }
   .kpis { display:flex; flex-wrap:wrap; gap:16px 38px; margin:16px 0 } .kpi span { color:var(--mute); font-size:13px; display:block; max-width:210px } .kpi b { font-size:21px; font-weight:600; letter-spacing:-.015em }
   .note { background:var(--side); border-radius:8px; padding:12px 15px; margin:14px 0; font-size:14px } .note.warn { background:#fdf3e2 } .tag { font-size:12px; font-weight:600; color:var(--warn); background:#fdf0da; border-radius:5px; padding:1px 7px } ul.tight { padding-left:20px } ul.tight li { margin:7px 0 }
@@ -68,6 +70,7 @@
   #dropnote { display:none } .dropping #dropnote { display:grid; place-items:center; position:fixed; inset:12px; z-index:50; background:rgba(227,239,233,.95); border:2px dashed var(--acc); border-radius:16px; font-size:22px; font-weight:600; color:var(--acc); pointer-events:none }
   @media (max-width:860px) {
     input, select, textarea, td input { font-size:16px }
+    .yr th, .yr td { padding-left:5px; padding-right:5px; white-space:normal; font-size:13px } .yr td:first-child, .yr th:first-child { padding-left:0 } .yr td:last-child, .yr th:last-child { padding-right:0 }
     .wide-only { display:none } .phone-only { display:block } .led td, .led th { padding-left:6px; padding-right:6px } .led .l { white-space:normal }
     .shell { display:block } #side { display:none } #app { padding:24px 18px calc(104px + env(safe-area-inset-bottom)) } .cols, .cols.pay, .grid2 { grid-template-columns:minmax(0,1fr) } .top { align-items:flex-start } h1 { font-size:27px }
     #tabs { display:grid; grid-template-columns:repeat(5,1fr); align-items:center; position:fixed; inset:auto 0 0; background:#fff; border-top:1px solid var(--line); padding:8px 6px calc(8px + env(safe-area-inset-bottom)); z-index:5 } #tabs a { text-align:center; font-size:13px; color:var(--mute); text-decoration:none; padding:10px 0 } #tabs a[aria-current] { color:var(--acc); font-weight:650 } #tabs button { justify-self:center; width:48px; height:48px; border-radius:50%; border:0; background:var(--acc); color:#fff; font-size:27px; line-height:1; cursor:pointer }
@@ -81,13 +84,13 @@
 <dialog id="sheet" aria-labelledby="sheet-t"></dialog>
 <dialog id="login" aria-labelledby="login-t"></dialog>
 <div id="dropnote">Drop to attach</div>
-<script src="tables.js?v=82872c84"></script>
-<script src="calc.js?v=82872c84"></script>
-<script src="import.js?v=82872c84"></script>
-<script src="config.js?v=82872c84"></script>
-<script src="sync.js?v=82872c84"></script>
-<script src="core.js?v=82872c84"></script>
-<script src="tools.js?v=82872c84"></script>
-<script src="app.js?v=82872c84"></script>
+<script src="tables.js?v=f9ed7856"></script>
+<script src="calc.js?v=f9ed7856"></script>
+<script src="import.js?v=f9ed7856"></script>
+<script src="config.js?v=f9ed7856"></script>
+<script src="sync.js?v=f9ed7856"></script>
+<script src="core.js?v=f9ed7856"></script>
+<script src="tools.js?v=f9ed7856"></script>
+<script src="app.js?v=f9ed7856"></script>
 </body>
 </html>

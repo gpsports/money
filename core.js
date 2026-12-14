@@ -8,10 +8,10 @@ const slip = (m, basic, claims, ee, er, so, soEr, eis, sk, pcb, hrdf, est = fals
   ({ m, basic, claims, other: 0, otherDed: 0, eeEpf: ee, erEpf: er, eeSocso: so, erSocso: soEr, eeEis: eis, erEis: eis, skbbk: sk, pcb, hrdf, est });
 function defaults() {
   return {
-    taxYear: '2026', month: '', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
+    taxYear: '2026', month: '', payView: 'slips', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
     payslips: [], withdrawals: [],
     settings: { name: '', dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
-      flexWd: 0, bonusMonths: 0, eeRate: 11, inflation: 2.5, optOut: false, b27: true },
+      flexWd: 0, bonusMonths: 0, eeRate: 11, cmpA: 5500, cmpB: 6000, inflation: 2.5, optOut: false, b27: true },
     scenarios: [
       { name: '5,000, 5% raise a year', start: 5000, bump: '', bumpAfter: '', growth: 5, cap: 10000 },
       { name: '5,000, no raises', start: 5000, bump: '', bumpAfter: '', growth: 0, cap: 10000 },
@@ -94,6 +94,7 @@ function keepVersion(why, data) {
 function repair(st) {
   const day = /^\d{4}-\d{2}-\d{2}$/, num = v => v !== '' && v != null && Number.isFinite(+v), d = defaults(), was = JSON.stringify(st);
   st.payslips = (Array.isArray(st.payslips) ? st.payslips : []).filter(r => r && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.m));
+  for (const r of st.payslips) if (!r.src) r.est = true;      // confirmed means a payslip file was read for it; nothing else counts
   st.withdrawals = (Array.isArray(st.withdrawals) ? st.withdrawals : []).filter(w => w && day.test(w.d));
   st.accounts = st.accounts.filter(a => a && a.id && a.type); for (const a of st.accounts) { a.name = String(a.name || 'Account'); a.balances = (Array.isArray(a.balances) ? a.balances : []).filter(b => b && day.test(b.d) && num(b.v)); }
   if (!st.accounts.some(a => a.type === 'epf')) st.accounts.unshift({ id: 'epf', type: 'epf', name: 'EPF', balances: [], color: 0 });

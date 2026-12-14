@@ -96,11 +96,11 @@ function goalPanel() {
   return `<section><h2>Savings target</h2><div class="two">${field('Target (RM)', 'goal.amount', { attr: 'min="0" placeholder="50000"' })}<label>By<input type="month" data-p="goal.date" value="${esc(g.date)}"></label></div>${msg}</section>`;
 }
 const welcome = () => `<h1>See all your money in one place</h1><p>EPF, investments, savings and pay: what you have now, and what it could grow to.</p>
-  <ul class="list start">${cloud.configured && !cloud.state.in ? '<li><button data-act="signin"><span>Sign in<small>Bring back everything you saved before.</small></span></button></li>' : ''}<li><button data-act="attach"><span>Attach a statement or payslip<small>PDF, CSV or picture. The app finds the figures and you check them.</small></span></button></li>
+  <ul class="list start">${cloud.configured && !cloud.state.in ? '<li><button data-act="signin"><span>Sign in<small>Bring back everything saved on your other devices.</small></span></button></li>' : ''}<li><button data-act="attach"><span>Attach a statement or payslip<small>PDF, CSV or picture. The app finds the figures and you check them.</small></span></button></li>
     <li><button data-act="import"><span>Restore a backup<small>Bring your figures over from another device.</small></span></button></li>
     <li><a href="#/accounts"><span>Type your balances<small>Open an account and enter what it holds today.</small></span></a></li></ul>
   <section><h2>About you</h2><div class="two" style="max-width:520px">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth, for the age 55 and 60 forecasts<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label></div></section>
-  <p class="muted">${cloud.configured ? 'What you add stays in this browser until you sign in. Then it is also saved to your private account.' : 'Everything you add stays in this browser. Nothing is uploaded.'}</p>`;
+  <p class="muted">${cloud.configured ? 'What you add stays in this browser until you sign in. Then it is also saved to your private GitHub repository.' : 'Everything you add stays in this browser. Nothing is uploaded.'}</p>`;
 function pageOverview() {
   if (isEmpty()) return welcome();
   const N = horizonMonths(), ser = S.accounts.map(a => ({ a, v: seriesOf(a, N), y1: seriesOf(a, 12)[12] })), tot = i => sum(ser, x => x.v[i]), ix = thin(N), list = todo(), blank = S.accounts.filter(a => !C.latestBalance(a, today())).length;
@@ -213,10 +213,10 @@ let cloudVersions = null;
 function pageSettings() {
   const c = cloud.state, h = kept.list();
   return `<h1>Settings and backup</h1><section><h2>About you</h2><div class="grid">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label>${field('Inflation % (for today\'s money)', 'settings.inflation')}</div></section>
-  <section><h2>Saving</h2>${!c.configured ? '<p>Saved in this browser only. Sign-in is not set up yet.</p>' : c.in ? `<p>Signed in as <b>${esc(c.email)}</b>. ${esc(syncText())}</p>${c.note ? `<p class="bad">${esc(c.note)}</p>` : ''}<p><button class="btn main" data-act="sync">Sync now</button> <button class="btn" data-act="signout">Sign out</button></p>` : `<p>${c.email ? `Signed out of ${esc(c.email)}. ` : ''}Sign in to save your figures and statements to your private account, and see them on your other devices.</p><p><button class="btn main" data-act="signin">Sign in</button></p>`}</section>
+  <section><h2>Saving</h2>${!c.configured ? '<p>Saved in this browser only. Sign-in is not set up yet.</p>' : c.in ? `<p>Signed in. Your figures and statements are saved to your private GitHub repository <b>${esc(c.home)}</b>. ${esc(syncText())}.</p>${c.note ? `<p class="bad">${esc(c.note)}</p>` : ''}<p><button class="btn main" data-act="sync">Sync now</button> <button class="btn" data-act="signout">Sign out</button></p>` : `<p>Sign in to save your figures and statements to your private GitHub repository, and see the same data on your other devices.</p>${c.note ? `<p class="bad">${esc(c.note)}</p>` : ''}<p><button class="btn main" data-act="signin">Sign in</button></p>`}</section>
   <section><h2>Earlier versions</h2><p class="muted">Go back if something went wrong. Your current figures are kept as a version first.</p>
     ${h.length ? `<ul class="list">${h.map((v, i) => `<li><button data-act="goback" data-i="${i}"><span>${esc(when(v.at))}<small>${esc(v.why)}, on this device</small></span>Restore</button></li>`).join('')}</ul>` : '<p class="muted">None on this device yet. One is kept each day you make a change.</p>'}
-    ${c.in ? cloudVersions ? `<h3>In your account, one per day</h3><ul class="list">${cloudVersions.map(v => `<li><button data-act="gobackcloud" data-day="${esc(v.day)}"><span>${niceDate(v.day)}<small>Last saved ${esc(when(v.at))}</small></span>Restore</button></li>`).join('')}</ul>` : '<p><button class="btn" data-act="cloudversions">Show versions in your account</button></p>' : ''}</section>
+    ${c.in ? cloudVersions ? `<h3>On GitHub, one per day</h3><ul class="list">${cloudVersions.map(v => `<li><button data-act="gobackcloud" data-id="${esc(v.id)}" data-day="${esc(v.day)}"><span>${niceDate(v.day)}<small>Last saved ${esc(when(v.at))}</small></span>Restore</button></li>`).join('')}</ul>` : '<p><button class="btn" data-act="cloudversions">Show versions on GitHub</button></p>' : ''}</section>
   <section><h2>Backup file</h2><p class="muted">A copy of all your figures that you keep yourself. Attached statements are not inside it.</p><p><button class="btn main" data-act="export">Back up</button> <button class="btn" data-act="import">Restore a backup</button></p></section>
   <section><h2>Start over</h2><p><button class="link bad" data-act="reset">Reset all figures</button></p></section>`;
 }
@@ -226,11 +226,13 @@ function syncText() {
 }
 function showStatusText() { document.querySelectorAll('.sync').forEach(b => { const c = cloud.state; b.textContent = syncText(); b.classList.toggle('warn', c.configured && (!c.in || ['error', 'signin', 'offline'].includes(c.status))); }); }
 const showStatus = () => { if (view() === 'settings' && !typing()) render(); else showStatusText(); };
+const KEY_PAGE = `https://github.com/settings/personal-access-tokens/new?name=Money+app&description=${encodeURIComponent('Lets the Money app save to ' + CLOUD.repo)}&target_name=${CLOUD.owner}&expires_in=366&contents=write`;
 function signInSheet(msg = '') {
   const d = document.getElementById('login');
   d.innerHTML = `<form data-login><div class="sh"><h2 id="login-t">Sign in</h2><button type="button" class="x" data-act="closelogin" aria-label="Close">✕</button></div>
-    <label>Email<input type="email" name="email" autocomplete="username" required value="${esc(cloud.state.email || '')}"></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label>
-    <p class="cmp" role="alert">${esc(msg)}</p><div class="sf"><button class="btn main">Sign in</button><button type="button" class="btn" data-act="forgot">Forgot password</button></div></form>`;
+    <label>GitHub username<input name="user" autocomplete="username" readonly value="${esc(CLOUD.owner)}"></label><label>Access key<input type="password" name="password" autocomplete="current-password" required placeholder="github_pat_…"></label>
+    <p class="cmp" role="alert">${esc(msg)}</p><div class="sf"><button class="btn main">Sign in</button></div>
+    <p class="muted">No key yet? <a href="${esc(KEY_PAGE)}" target="_blank" rel="noopener">Make one on GitHub</a>. Under Repository access choose <b>Only select repositories</b>, then <b>${esc(CLOUD.repo)}</b>. Save the key in your phone or browser's password manager, so your other devices can fill it in.</p></form>`;
   if (!d.open) d.showModal();
 }
 
@@ -242,7 +244,7 @@ const getFile = id => filesDb().then(db => new Promise(ok => { const r = db.tran
 async function keepFile(file) { const id = 'f' + Date.now() + Math.random().toString(36).slice(2, 7); try { await putFile(id, file); return id; } catch { return undefined; } }   // the figures still save without the file
 async function openFile(id) {
   const w = open('', '_blank'), f = await getFile(id) || await cloud.file(id).catch(() => {});
-  if (f && w) w.location = URL.createObjectURL(f); else { w?.close(); alert('That file is not on this device or in your account. The figures are still saved.'); }
+  if (f && w) w.location = URL.createObjectURL(f); else { w?.close(); alert('That file is not on this device or on GitHub. The figures are still saved.'); }
 }
 
 // ---------- attach ----------
@@ -430,16 +432,15 @@ document.addEventListener('click', async e => {
   if (a === 'signin') return signInSheet();
   if (a === 'closelogin') return document.getElementById('login').close();
   if (a === 'sync') { cloud.run(); return; }
-  if (a === 'forgot') { const f = b.form, say = f.querySelector('.cmp'); if (!f.elements.email.reportValidity()) return; try { await cloud.forgot(f.elements.email.value.trim()); say.textContent = 'If that account exists, a reset link is in your email.'; } catch (x) { say.textContent = x.message; } return; }
   if (a === 'signout') {
     if (cloud.state.pending) await cloud.run();
-    if (cloud.state.pending && !confirm('Some changes have not reached your account. Sign out anyway and lose them?')) return;
-    if (!confirm('Sign out and remove your figures from this device? They stay in your account.')) return;
+    if (cloud.state.pending && !confirm('Some changes have not reached GitHub. Sign out anyway and lose them?')) return;
+    if (!confirm('Sign out and remove your figures from this device? They stay on GitHub.')) return;
     cloud.signOut(); for (const k of [KEY, HISTORY, KEY + '-unreadable']) localStorage.removeItem(k); await filesDb().then(db => new Promise(ok => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').clear(); t.oncomplete = t.onerror = ok; })).catch(() => {}); S = upgrade({}); cloudVersions = null; location.hash = '#/overview'; render(); return;
   }
-  if (a === 'cloudversions') { try { cloudVersions = await cloud.versions(); } catch { alert('Could not reach your account. Try again when you are online.'); } render(); return; }
+  if (a === 'cloudversions') { try { cloudVersions = await cloud.versions(); } catch { alert('Could not reach GitHub. Try again when you are online.'); } render(); return; }
   if (a === 'goback' || a === 'gobackcloud') {
-    try { const v = a === 'goback' ? kept.list()[i] : null, d = v ? JSON.parse(v.data) : a === 'gobackcloud' ? await cloud.version(b.dataset.day) : null; if (!d) return alert('No earlier version is kept on this device. Restore a backup in Settings.');
+    try { const v = a === 'goback' ? kept.list()[i] : null, d = v ? JSON.parse(v.data) : a === 'gobackcloud' ? await cloud.version(b.dataset.id) : null; if (!d) return alert('No earlier version is kept on this device. Restore a backup in Settings.');
       if (!confirm(`Go back to the version from ${v ? when(v.at) : niceDate(b.dataset.day)}?`)) return; notice = ''; replaceAll(d, 'Before going back'); render(); } catch { alert('That version could not be opened.'); }
     return;
   }
@@ -467,7 +468,7 @@ document.addEventListener('submit', e => {
   if (form.hasAttribute('data-read')) return saveDoc(Q.items[Q.i]);
   if (form.hasAttribute('data-login')) {
     const say = form.querySelector('.cmp'), go = form.querySelector('.main'); go.disabled = true; say.textContent = 'Signing in…';
-    cloud.signIn(form.elements.email.value.trim(), form.elements.password.value).then(() => { document.getElementById('login').close(); form.reset(); render(); }, x => { say.textContent = x.message; go.disabled = false; form.elements.password.select(); });
+    cloud.signIn(form.elements.password.value.trim()).then(() => { document.getElementById('login').close(); form.reset(); render(); }, x => { say.textContent = x.message; go.disabled = false; form.elements.password.select(); });
     return;
   }
   const acc = S.accounts[+form.dataset.bal], q = Object.fromEntries(new FormData(form)), num = k => q[k] === '' || q[k] == null ? null : +q[k];
@@ -486,7 +487,7 @@ dlg().addEventListener('cancel', e => { e.preventDefault(); if (Q) finish(); });
 // ---------- keep every copy current ----------
 const cloud = makeSync({
   config: CLOUD, fetch: (...a) => fetch(...a), store: { get: k => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) },
-  read: () => S, isBlank: isEmpty, busy: () => typing() || !!Q, day: today, onStatus: () => showStatus(),
+  read: () => S, isBlank: isEmpty, busy: () => typing() || !!Q, device: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Mac/.test(navigator.userAgent) ? 'Mac' : 'browser', onStatus: () => showStatus(),
   apply: d => { if (!isEmpty()) keepVersion('Before syncing', JSON.stringify(S)); const st = upgrade({ ...Object.fromEntries(VIEW_KEYS.map(k => [k, S[k]])), ...d }); repair(st); S = st; store(); render(); },
   lock: f => navigator.locks ? navigator.locks.request('money-sync', { ifAvailable: true }, l => l ? f() : false) : f(),
   files: { ids: () => [...S.payslips, ...S.accounts.flatMap(a => a.balances)].map(x => x.fileId).filter(Boolean), get: getFile, put: putFile },

@@ -1,3 +1,3 @@
-// Which Firebase project holds the signed-in data. These two values only name the project and are meant to be public;
-// the password and the Firestore rules are what protect the data. Empty = the app works on this device only.
-const CLOUD = { projectId: '', apiKey: '' };
+// The private GitHub repository that holds the signed-in data. The name is not a secret: opening it needs the owner's access key,
+// which is typed into the app on each device and never stored here. Empty = the app works on this device only.
+const CLOUD = { owner: 'gpsports', repo: 'money-data', path: 'data.json' };

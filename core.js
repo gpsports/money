@@ -93,7 +93,7 @@ const read = text => { const d = JSON.parse(text); if (!d || typeof d !== 'objec
 let S, notice = '';
 // If this device lost or rolled back its figures, forget what it last agreed with the account. Otherwise the gap would look
 // like the user deleting things, and syncing would delete them everywhere. Without it, the account's copy wins.
-function forgetBase() { try { const m = JSON.parse(localStorage.getItem('money-sync')); if (m?.base) { delete m.base; delete m.time; localStorage.setItem('money-sync', JSON.stringify(m)); } } catch { localStorage.removeItem('money-sync'); } }
+function forgetBase() { try { const m = JSON.parse(localStorage.getItem('money-sync')); if (m?.base) { delete m.base; delete m.sha; delete m.rev; localStorage.setItem('money-sync', JSON.stringify(m)); } } catch { localStorage.removeItem('money-sync'); } }
 { const text = localStorage.getItem(KEY);
   if (text === null) forgetBase();
   try { S = read(text || '{}'); }

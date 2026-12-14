@@ -235,7 +235,7 @@ function tabEPF() {
     <div class="grid">
       <label>Date of birth<input type="date" data-p="settings.dob" value="${S.settings.dob}"></label>
       ${field('EPF dividend % a year (2024: 6.30, 2025: 6.15)', 'settings.divRate')}
-      ${field('You stop working at age', 'settings.workUntil')}
+      <label>Last working age (you work to December of that year${+S.settings.workUntil ? ', ' + (+dobOf().slice(0, 4) + +S.settings.workUntil) : ''})${inp('settings.workUntil')}</label>
       <label>Project until age${sel('settings.endAge', [[55, '55 (full withdrawal)'], [60, '60 (Akaun Emas unlocks)'], [65, '65'], [70, '70']])}</label>
       ${field('Your EPF rate % (11, or more if you top up)', 'settings.eeRate')}
       ${field('Bonus months each December', 'settings.bonusMonths')}

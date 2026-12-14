@@ -124,7 +124,7 @@ function projectEPF(sc, s) {
     if (ageM >= s.endAge * 12) break;
     if (ageM === 55 * 12) { snap[55] = total() + acc; snap.P55 = P; A55 = P + S + F; P = S = F = 0; }
     if (ageM === 60 * 12) { snap[60] = total() + acc; A55 += EM; EM = 0; }
-    const age = ageM / 12, working = age < s.workUntil;
+    const age = ageM / 12, working = y <= by + s.workUntil;      // the whole of the year you turn that age, then retired from January
     const gross = working ? (s.wage ? s.wage(y, mo) : wageAt(sc, m)) : 0;
     const bonus = working && mo === 11 ? gross * (s.bonusMonths || 0) : 0;
     const c = epf(gross + bonus, age, s.eeRate);

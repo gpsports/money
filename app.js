@@ -29,7 +29,7 @@ function drawPlots() {
       for (const s of o.series) { const lo = [...base]; s.vals.forEach((v, i) => base[i] += v); g += `<path d="${path(base, v => Y(v))}${o.xs.map((_, k) => { const i = n - 1 - k; return 'L' + X(o.xs[i]).toFixed(1) + ' ' + Y(lo[i]).toFixed(1); }).join('')}Z" fill="${s.c}" stroke="#fff" stroke-width="2"/>`; }
     } else for (const s of o.series) {
       g += `<path d="${path(s.vals, v => Y(v))}" fill="none" stroke="${s.c}" stroke-width="${s.w || 2}" ${s.dash ? 'stroke-dasharray="5 5"' : ''} stroke-linecap="round" stroke-linejoin="round"/>`;
-      if (s.dots) s.vals.forEach((v, i) => { if (v != null) g += `<circle cx="${X(o.xs[i])}" cy="${Y(v)}" r="4.5" fill="${s.c}" stroke="#fff" stroke-width="2"/>`; });
+      if (s.dots) s.vals.forEach((v, i) => { const nx = s.vals.findIndex((q, k) => k > i && q != null); if (v != null && (nx < 0 || X(o.xs[nx]) - X(o.xs[i]) > 11)) g += `<circle cx="${X(o.xs[i])}" cy="${Y(v)}" r="4.5" fill="${s.c}" stroke="#fff" stroke-width="2"/>`; });
     }
     el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${g}<line class="xh" y1="${T}" y2="${H - B}" hidden/></svg><div class="tip" hidden></div>`;
     const xh = el.querySelector('.xh'), tip = el.querySelector('.tip'); let at = n - 1;
@@ -96,16 +96,16 @@ function goalPanel() {
   return `<section><h2>Savings target</h2><div class="two">${field('Target (RM)', 'goal.amount', { attr: 'min="0" placeholder="50000"' })}<label>By<input type="month" data-p="goal.date" value="${esc(g.date)}"></label></div>${msg}</section>`;
 }
 const welcome = () => `<h1>See all your money in one place</h1><p>EPF, investments, savings and pay: what you have now, and what it could grow to.</p>
-  <ul class="list start"><li><button data-act="attach"><span>Attach a statement or payslip<small>PDF, CSV or picture. The app finds the figures and you check them.</small></span></button></li>
+  <ul class="list start">${cloud.configured && !cloud.state.in ? '<li><button data-act="signin"><span>Sign in<small>Bring back everything you saved before.</small></span></button></li>' : ''}<li><button data-act="attach"><span>Attach a statement or payslip<small>PDF, CSV or picture. The app finds the figures and you check them.</small></span></button></li>
     <li><button data-act="import"><span>Restore a backup<small>Bring your figures over from another device.</small></span></button></li>
     <li><a href="#/accounts"><span>Type your balances<small>Open an account and enter what it holds today.</small></span></a></li></ul>
-  <section><h2>Your date of birth</h2><label style="max-width:240px">Used for the age 55 and 60 forecasts<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label></section>
-  <p class="muted">Everything you add stays in this browser. Nothing is uploaded, and there is no account to create.</p>`;
+  <section><h2>About you</h2><div class="two" style="max-width:520px">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth, for the age 55 and 60 forecasts<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label></div></section>
+  <p class="muted">${cloud.configured ? 'What you add stays in this browser until you sign in. Then it is also saved to your private account.' : 'Everything you add stays in this browser. Nothing is uploaded.'}</p>`;
 function pageOverview() {
   if (isEmpty()) return welcome();
   const N = horizonMonths(), ser = S.accounts.map(a => ({ a, v: seriesOf(a, N), y1: seriesOf(a, 12)[12] })), tot = i => sum(ser, x => x.v[i]), ix = thin(N), list = todo(), blank = S.accounts.filter(a => !C.latestBalance(a, today())).length;
   return `
-  <header class="top"><div><p class="lbl">Net worth today</p><p class="fig">${fmt(tot(0))}</p>${blank ? `<p class="muted">${blank} of ${S.accounts.length} accounts have no balance yet, so this is not the full picture.</p>` : ''}</div>
+  <header class="top"><div><p class="lbl">${S.settings.name ? esc(S.settings.name) + ', your' : 'Your'} net worth today</p><p class="fig">${fmt(tot(0))}</p>${blank ? `<p class="muted">${blank} of ${S.accounts.length} accounts have no balance yet, so this is not the full picture.</p>` : ''}</div>
     <div class="then"><p class="lbl">${atMonth(N)}, if your plan holds</p><p class="fig2">${f0(tot(N))}</p><p class="muted">${f0(realNow(tot(N), N))} in today's money</p></div></header>
   ${horizonPick()}
   ${plot({ xs: ix.map(monthX), label: i => ix[i] ? 'End of ' + atMonth(ix[i]) : 'Today', axis: 'year', stacked: true, h: 300, aria: `Forecast by account, from ${f0(tot(0))} today to ${f0(tot(N))} in ${atMonth(N)}`, series: ser.map(x => ({ name: x.a.name, c: colorOf(x.a), vals: ix.map(i => x.v[i]) })) })}
@@ -129,7 +129,7 @@ function pageAccount(id) {
   const day = {}; for (const y of led) for (const x of y.items) day[x.d] = { d: x.d, v: x.bal }; for (const x of recs) day[x.d] = x;   // a recorded balance wins over a rebuilt one
   const past = Object.values(day).sort((x, y) => x.d.localeCompare(y.d)), c = colorOf(a);
   const xs = [...past.map(x => dec(x.d)), ...ix.slice(1).map(monthX)], pn = past.length;
-  const hist = a.balances.map((x, j) => [x, j]).sort(([x], [y]) => y.d.localeCompare(x.d)).map(([x, j]) => `<tr><td class="nw">${niceDate(x.d)}${x.d > today() ? ' <span class="tag">Plan</span>' : ''}</td><td><b>${n2(x.v)}</b>${x.orig ? `<small>${esc(x.orig.cur)} ${n2(x.orig.amt)} at ${x.orig.fx}</small>` : ''}</td>
+  const hist = a.balances.map((x, j) => [x, j]).sort(([x], [y]) => y.d.localeCompare(x.d)).map(([x, j]) => `<tr><td class="nw">${niceDate(x.d)}${x.d > today() ? ` <span class="tag">${b && x.src === 'Plan' ? 'Plan, not used' : 'Plan'}</span>` : ''}</td><td><b>${n2(x.v)}</b>${x.orig ? `<small>${esc(x.orig.cur)} ${n2(x.orig.amt)} at ${x.orig.fx}</small>` : ''}</td>
     ${e ? `<td>${x.p != null ? n2(x.p) : ''}</td><td>${x.s != null ? n2(x.s) : ''}</td><td>${x.f != null ? n2(x.f) : ''}</td>` : ''}<td class="l">${x.fileId ? `<button class="link" data-act="openfile" data-id="${esc(x.fileId)}">${esc(x.src)}</button>` : esc(x.src || 'Typed')}${x.est ? '<small>split estimated</small>' : ''}</td>
     <td><button class="x" data-act="delbal" data-i="${i}" data-j="${j}" aria-label="Delete the ${niceDate(x.d)} balance">✕</button></td></tr>`).join('');
   return `
@@ -208,24 +208,47 @@ function pageTax() {
 }
 const TOOLS = [['epf', 'EPF to 55 and 60', 'Every salary plan side by side, year by year'], ['calc', 'Salary calculator', 'Any gross pay to take-home, with tax'], ['whatif', 'Invest and save what-if', 'Try amounts without touching your accounts'], ['car', 'Car I can afford', 'Loan length, down payment and instalment']];
 const pageTools = () => `<h1>Tools</h1><ul class="list">${TOOLS.map(([k, t, d]) => `<li><a href="#/${k}"><span>${t}<small>${d}</small></span></a></li>`).join('')}<li><a href="#/settings"><span>Settings and backup<small>Your details, back up, restore</small></span></a></li></ul>`;
-const pageSettings = () => `<h1>Settings and backup</h1><section><h2>Your details</h2><div class="two"><label>Date of birth<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label>${field('Inflation % (for today\'s money)', 'settings.inflation')}</div></section>
-  <section><h2>Backup</h2><p class="muted">Everything lives in this browser only. A backup file holds all your figures; attached statement files are not in it, so keep the originals.</p><p><button class="btn main" data-act="export">Back up</button> <button class="btn" data-act="import">Restore a backup</button></p></section>
+const when = t => t ? new Date(t).toLocaleString('en-MY', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+let cloudVersions = null;
+function pageSettings() {
+  const c = cloud.state, h = kept.list();
+  return `<h1>Settings and backup</h1><section><h2>About you</h2><div class="grid">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label>${field('Inflation % (for today\'s money)', 'settings.inflation')}</div></section>
+  <section><h2>Saving</h2>${!c.configured ? '<p>Saved in this browser only. Sign-in is not set up yet.</p>' : c.in ? `<p>Signed in as <b>${esc(c.email)}</b>. ${esc(syncText())}</p>${c.note ? `<p class="bad">${esc(c.note)}</p>` : ''}<p><button class="btn main" data-act="sync">Sync now</button> <button class="btn" data-act="signout">Sign out</button></p>` : `<p>${c.email ? `Signed out of ${esc(c.email)}. ` : ''}Sign in to save your figures and statements to your private account, and see them on your other devices.</p><p><button class="btn main" data-act="signin">Sign in</button></p>`}</section>
+  <section><h2>Earlier versions</h2><p class="muted">Go back if something went wrong. Your current figures are kept as a version first.</p>
+    ${h.length ? `<ul class="list">${h.map((v, i) => `<li><button data-act="goback" data-i="${i}"><span>${esc(when(v.at))}<small>${esc(v.why)}, on this device</small></span>Restore</button></li>`).join('')}</ul>` : '<p class="muted">None on this device yet. One is kept each day you make a change.</p>'}
+    ${c.in ? cloudVersions ? `<h3>In your account, one per day</h3><ul class="list">${cloudVersions.map(v => `<li><button data-act="gobackcloud" data-day="${esc(v.day)}"><span>${niceDate(v.day)}<small>Last saved ${esc(when(v.at))}</small></span>Restore</button></li>`).join('')}</ul>` : '<p><button class="btn" data-act="cloudversions">Show versions in your account</button></p>' : ''}</section>
+  <section><h2>Backup file</h2><p class="muted">A copy of all your figures that you keep yourself. Attached statements are not inside it.</p><p><button class="btn main" data-act="export">Back up</button> <button class="btn" data-act="import">Restore a backup</button></p></section>
   <section><h2>Start over</h2><p><button class="link bad" data-act="reset">Reset all figures</button></p></section>`;
+}
+function syncText() {
+  const c = cloud.state; if (!c.configured) return 'Saved on this device'; if (!c.in) return c.status === 'signin' ? 'Sign in again to sync' : 'Not signed in';
+  return c.status === 'saving' ? 'Saving…' : c.status === 'offline' ? 'Offline, will sync later' : c.status === 'error' ? 'Not synced' : c.pending ? 'Saving soon' : `Saved ${when(c.at)}`;
+}
+function showStatusText() { document.querySelectorAll('.sync').forEach(b => { const c = cloud.state; b.textContent = syncText(); b.classList.toggle('warn', c.configured && (!c.in || ['error', 'signin', 'offline'].includes(c.status))); }); }
+const showStatus = () => { if (view() === 'settings' && !typing()) render(); else showStatusText(); };
+function signInSheet(msg = '') {
+  const d = document.getElementById('login');
+  d.innerHTML = `<form data-login><div class="sh"><h2 id="login-t">Sign in</h2><button type="button" class="x" data-act="closelogin" aria-label="Close">✕</button></div>
+    <label>Email<input type="email" name="email" autocomplete="username" required value="${esc(cloud.state.email || '')}"></label><label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <p class="cmp" role="alert">${esc(msg)}</p><div class="sf"><button class="btn main">Sign in</button><button type="button" class="btn" data-act="forgot">Forgot password</button></div></form>`;
+  if (!d.open) d.showModal();
+}
 
 // ---------- statement files (kept in this browser) ----------
 const filesDb = () => new Promise((ok, no) => { const r = indexedDB.open('money-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('files'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-async function keepFile(file) {
-  try { const db = await filesDb(), id = 'f' + Date.now() + Math.random().toString(36).slice(2, 7); await new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(file, id); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); return id; } catch { return undefined; }   // the figures still save without the file
-}
+// Kept as plain bytes: Safari refuses to store File objects in some modes.
+async function putFile(id, file) { const row = { name: file.name, type: file.type, bytes: await file.arrayBuffer() }, db = await filesDb(); await new Promise((ok, no) => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').put(row, id); t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error); }); }
+const getFile = id => filesDb().then(db => new Promise(ok => { const r = db.transaction('files').objectStore('files').get(id); r.onsuccess = () => ok(r.result?.bytes ? new File([r.result.bytes], r.result.name, { type: r.result.type }) : r.result); r.onerror = () => ok(); })).catch(() => {});
+async function keepFile(file) { const id = 'f' + Date.now() + Math.random().toString(36).slice(2, 7); try { await putFile(id, file); return id; } catch { return undefined; } }   // the figures still save without the file
 async function openFile(id) {
-  const w = open('', '_blank'), f = await filesDb().then(db => new Promise(ok => { const r = db.transaction('files').objectStore('files').get(id); r.onsuccess = () => ok(r.result); r.onerror = () => ok(); })).catch(() => {});
-  if (f && w) w.location = URL.createObjectURL(f); else { w?.close(); alert('That file is not in this browser. The figures are still saved.'); }
+  const w = open('', '_blank'), f = await getFile(id) || await cloud.file(id).catch(() => {});
+  if (f && w) w.location = URL.createObjectURL(f); else { w?.close(); alert('That file is not on this device or in your account. The figures are still saved.'); }
 }
 
 // ---------- attach ----------
 let Q = null;   // { items, i, saved }
 const dlg = () => document.getElementById('sheet');
-function pickFiles(acc) { const f = Object.assign(document.createElement('input'), { type: 'file', accept: '.pdf,.csv,.txt,image/*', multiple: true }); f.onchange = () => take([...f.files], acc); f.click(); }
+function pickFiles(acc) { const f = Object.assign(document.createElement('input'), { type: 'file', accept: '.pdf,application/pdf,.csv,text/csv,.txt,image/*', multiple: true, hidden: true }); f.onchange = () => { take([...f.files], acc); f.remove(); }; document.body.append(f); f.click(); }   // in the page, or iPhones lose the chosen file
 async function readAny(f) {
   if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') return readPdf(f);
   if (f.type.startsWith('image/')) return { kind: 'image', cells: [], text: '' };
@@ -249,9 +272,7 @@ async function take(files, acc) {
 }
 function prepare(d, acc) {
   const t = d.text; d.found = findAmounts(d.cells); d.kwsp = parseKwsp(d.cells); d.date = d.kwsp?.d || findDate(t, today()) || (d.kind === 'image' ? today() : ''); d.cur = findCurrency(t); d.val = {}; d.pick = {};
-  const named = S.accounts.find(a => a.type !== 'epf' && a.name.split(/\s+/).some(w => w.length > 3 && !/^(savings?|investment|portfolio|account|cash|bank)$/i.test(w) && (t + d.file.name).toLowerCase().includes(w.toLowerCase())));
-  const broker = /net asset value|securities|unit trust|portfolio|brokerage|interactive brokers/i.test(t) && S.accounts.find(a => a.type === 'invest');
-  d.acc = (/Persaraan|KWSP|i-Akaun|Employees Provident Fund/i.test(t + d.file.name) ? epfAcc().id : named?.id) || (acc && S.accounts.some(a => a.id === acc) ? acc : broker ? broker.id : S.accounts[0].id);
+  d.epfDoc = looksEpf(t, d.kwsp); d.acc = chooseAccount(t + ' ' + d.file.name, S.accounts, acc, d.epfDoc);
   return fillFrom(d);
 }
 // Uses the figures picked last time for this account; otherwise only a clearly named total.
@@ -281,12 +302,12 @@ function showItem() {
   if (it.kind === 'bad') { dlg().innerHTML = head('Could not read this file') + `<p><b>${esc(it.file.name)}</b></p><p>${esc(it.error)}</p><div class="sf"><button class="btn" data-act="skip">Continue</button></div>`; return; }
   const e = isEpf(it), fields = e ? [['v', 'Total'], ['p', 'Persaraan'], ['s', 'Sejahtera'], ['f', 'Fleksibel']] : [['v', 'Balance']]; it.focus ??= 'v';
   dlg().innerHTML = head(esc(it.file.name)) + `<div class="doc"><div class="paper" id="paper"></div>
-    <form class="read" data-read><label>Account<select name="acc">${S.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === it.acc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}<option value="new" ${it.acc === 'new' ? 'selected' : ''}>New account…</option></select></label>
+    <form class="read" data-read><label>Account<select name="acc" required>${it.acc ? '' : '<option value="" selected>Choose an account</option>'}${S.accounts.map(a => `<option value="${esc(a.id)}" ${a.id === it.acc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}<option value="new" ${it.acc === 'new' ? 'selected' : ''}>New account…</option></select></label>
       ${it.acc === 'new' ? `<div class="two"><label>Name<input name="newname" value="${esc(it.newname || '')}" required></label><label>Type<select name="newtype">${TYPES.map(([k, t]) => `<option value="${k}" ${it.newtype === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>` : ''}
       <div class="two"><label>Balance date<input type="date" name="date" value="${esc(it.date)}" required></label><label>Currency<select name="cur">${['MYR', 'USD', 'SGD'].map(c => `<option ${c === it.cur ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
       ${it.cur !== 'MYR' ? `<label>1 ${it.cur} in RM${it.fx ? ' (last rate used, please check)' : ''}<input type="number" step="any" min="0" name="fx" value="${esc(it.fx)}" required placeholder="Today's rate"></label>` : ''}
       ${fields.map(([k, t]) => `<label>${t}<input type="number" step="0.01" name="${k}" value="${it.val[k] ?? ''}"></label>`).join('')}
-      <p class="hint">${it.kwsp && e ? `KWSP member statement. Saving adds its ${it.kwsp.paid.length} contributions and ${it.kwsp.withdrawals.length} withdrawals to your EPF page, month by month.` : it.kind === 'image' ? 'Pictures cannot be read automatically yet. Type the figures you see, or copy the text out of the picture and paste it below.' : it.again ? 'Read the same way as last time.' : it.found.length ? (e ? 'Click a box, then the matching figure on the statement.' : 'Wrong figure? Click the right one on the statement. It is remembered for next time.') : 'No figures could be read. Type them in, or paste the text below.'}</p>
+      <p class="hint">${it.kwsp && e ? `KWSP member statement. Saving adds its ${it.kwsp.paid.length} contributions and ${it.kwsp.withdrawals.length} withdrawals to your EPF page, month by month.` : it.kind === 'image' ? 'Type the figures you see. Or on iPhone, open the picture in Photos, hold your finger on the text, Copy All, and paste it below.' : it.again ? 'Read the same way as last time.' : it.found.length ? (e ? 'Click a box, then the matching figure on the statement.' : 'Wrong figure? Click the right one on the statement. It is remembered for next time.') : 'No figures could be read. Type them in, or paste the text below.'}</p>
       ${it.kind !== 'table' && (it.kind === 'image' || !it.found.length) ? '<label>Pasted text<textarea name="paste" rows="3"></textarea></label>' : ''}
       <p class="cmp" role="status"></p><div class="sf"><button class="btn main">Save</button><button type="button" class="btn" data-act="skip">Skip</button></div></form></div>`;
   drawPaper(it); syncDoc(it);
@@ -303,7 +324,7 @@ function drawPaper(d) {
   const io = new IntersectionObserver(es => es.forEach(async x => {
     if (!x.isIntersecting) return; io.unobserve(x.target);
     const p = d.pages[+x.target.dataset.pg], c = x.target.querySelector('canvas'), vp = p.page.getViewport({ scale: x.target.clientWidth / p.w * Math.min(2, devicePixelRatio || 1) });
-    c.width = vp.width; c.height = vp.height; await p.page.render({ canvas: c, viewport: vp }).promise.catch(() => {});
+    c.width = vp.width; c.height = vp.height; await p.page.render({ canvas: c, viewport: vp, intent: 'print' }).promise.catch(e => { console.error(e); x.target.classList.add('nopage'); });   // 'print' draws in one go, even when the browser pauses animation
   }), { root: box, rootMargin: '200px' });
   box.querySelectorAll('.pg').forEach(x => io.observe(x));
 }
@@ -313,12 +334,15 @@ function syncDoc(d) {
   for (const k of ['v', 'p', 's', 'f']) { const el = f.elements[k]; if (!el) continue; if (document.activeElement !== el || d.clicked) el.value = d.val[k] ?? ''; el.closest('label').classList.toggle('aim', d.focus === k); }
   dlg().querySelectorAll('.amt').forEach(b => b.classList.toggle('on', Object.values(d.pick).includes(b.dataset.key)));
   const a = S.accounts.find(x => x.id === d.acc), b = a && C.latestBalance(a, d.date || today()), rm = d.cur === 'MYR' ? d.val.v : d.val.v * d.fx, split = isEpf(d) && ['p', 's', 'f'].every(k => d.val[k] != null), bad = split && Math.abs(r2(d.val.p + d.val.s + d.val.f) - d.val.v) > .005;
-  f.querySelector('.cmp').textContent = bad ? `The three accounts add to ${fmt(d.val.p + d.val.s + d.val.f)}, not ${fmt(d.val.v)}.` : d.val.v == null || !rm ? '' : (d.cur === 'MYR' ? '' : `${fmt(rm)}. `) + (!b ? 'First balance for this account.' : b.d === d.date ? `Replaces ${fmt(b.v)} saved for the same date.` : `${rm >= b.v ? 'Up' : 'Down'} ${fmt(Math.abs(rm - b.v))} from ${niceDate(b.d)}.`);
+  f.querySelector('.cmp').textContent = bad ? `The three accounts add to ${fmt(d.val.p + d.val.s + d.val.f)}, not ${fmt(d.val.v)}.` : d.val.v == null || !rm ? '' : (d.cur === 'MYR' ? '' : `${fmt(rm)}. `) + (!b ? 'First balance for this account.' : b.d === d.date ? `Replaces ${fmt(b.v)} saved for the same date.` : `${rm >= b.v ? 'Up' : 'Down'} ${fmt(Math.abs(rm - b.v))} from ${niceDate(b.d)}.${Math.max(rm, b.v) > 1000 && (rm > b.v * 3 || rm < b.v / 3) ? ' That is a big change, so check the figure.' : ''}`) + (a && d.date < (C.latestBalance(a, today())?.d || '') ? ' This is older than your latest balance, so it only adds to the history.' : '');
   f.querySelector('.cmp').classList.toggle('bad', bad); d.clicked = false;
 }
 async function saveDoc(d) {
   const say = t => { const c = dlg().querySelector('.cmp'); c.textContent = t; c.classList.add('bad'); };
   const keys = ['p', 's', 'f'].filter(k => d.val[k] != null), epfDoc = isEpf(d);
+  if (!d.acc) return say('Choose which account this belongs to.');
+  if (d.date > today()) return say('That date is in the future. Check the statement date.');
+  if (d.kind !== 'image' && d.found.length && d.epfDoc !== epfDoc && !confirm(epfDoc ? 'This does not look like an EPF statement. Save it under EPF anyway?' : 'This looks like an EPF statement. Save it under a different account anyway?')) return;
   if (d.val.v == null || !Number.isFinite(d.val.v)) return say('Type or click the balance first.');
   if (epfDoc && keys.length && keys.length < 3) return say('Fill in all three accounts, or leave all three empty.');
   if (epfDoc && keys.length && Math.abs(r2(d.val.p + d.val.s + d.val.f) - d.val.v) > .005) return say(`The three accounts add to ${fmt(d.val.p + d.val.s + d.val.f)}, not ${fmt(d.val.v)}.`);
@@ -346,18 +370,25 @@ function newAccount(name, type) { const used = S.accounts.map(a => a.color), a =
 // ---------- shell ----------
 const view = () => location.hash.slice(2) || 'overview';
 const on = (...v) => v.some(x => view() === x || view().startsWith(x + '/')) ? 'aria-current="page"' : '';
+const typing = () => !!document.activeElement?.matches('#app input:not([type=checkbox]):not([type=range]), #app textarea');
+// A page that fails must never look like lost data: say so, and offer the way back.
 function render() {
+  try { renderPage(); } catch (e) {
+    console.error(e); document.getElementById('app').innerHTML = `<h1>This page could not open</h1><p>Your figures are still saved. Go back to an earlier version, or save a backup first.</p><p><button class="btn main" data-act="goback" data-i="0">Use the last earlier version</button> <button class="btn" data-act="export">Back up</button></p><p class="muted">${esc(e.message)}</p>`;
+  }
+}
+function renderPage() {
   const v = view(), keep = document.activeElement?.dataset?.p; PLOTS = [];
   document.getElementById('side').innerHTML = `<a class="brand" href="#/overview">Money</a><button class="btn main wide" data-act="attach">Attach statement</button>
     <a href="#/overview" ${on('overview')}><span>Overview</span></a>
     <h3>Accounts</h3>${S.accounts.map(a => `<a href="#/acc/${esc(a.id)}" ${on('acc/' + a.id)}><i class="dot" style="background:${colorOf(a)}"></i><span>${esc(a.name)}</span><b>${short(C.latestBalance(a, today())?.v || 0)}</b></a>`).join('')}<button class="add" data-act="addacc">Add an account</button>
     <h3>Income</h3><a href="#/pay" ${on('pay')}><span>Pay</span></a><a href="#/tax" ${on('tax')}><span>Tax</span></a>
-    <h3>Tools</h3>${TOOLS.map(([k, t]) => `<a href="#/${k}" ${on(k)}><span>${t}</span></a>`).join('')}<a href="#/settings" ${on('settings')}><span>Settings and backup</span></a>`;
+    <h3>Tools</h3>${TOOLS.map(([k, t]) => `<a href="#/${k}" ${on(k)}><span>${t}</span></a>`).join('')}<a href="#/settings" ${on('settings')}><span>Settings and backup</span></a><a href="#/settings" class="sync"></a>`;
   document.getElementById('tabs').innerHTML = `<a href="#/overview" ${on('overview')}>Overview</a><a href="#/accounts" ${on('accounts', 'acc')}>Accounts</a><button data-act="attach" aria-label="Attach statement">+</button><a href="#/pay" ${on('pay')}>Pay</a><a href="#/tools" ${on('tools', 'tax', 'settings', ...TOOLS.map(t => t[0]))}>More</a>`;
   const pages = { overview: pageOverview, accounts: pageAccounts, pay: pagePay, tax: pageTax, tools: pageTools, settings: pageSettings, calc: tabSalary, whatif: tabInvest, epf: tabEPF, car: tabCar }, t = TOOLS.find(x => x[0] === v);
-  document.getElementById('app').innerHTML = (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : (pages[v] || pageOverview)());
+  document.getElementById('app').innerHTML = `${notice ? `<p class="note warn" role="alert">${esc(notice)}</p>` : ''}${cloud.configured ? '<a href="#/settings" class="sync phone-only"></a>' : ''}` + (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : (pages[v] || pageOverview)());
   if (v === 'tools') document.querySelector('#app .list').insertAdjacentHTML('afterbegin', '<li><a href="#/tax"><span>Tax<small>Your 2026 bill and the 2027 plan</small></span></a></li>');
-  drawPlots(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
+  drawPlots(); showStatusText(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
 }
 addEventListener('hashchange', () => { render(); scrollTo(0, 0); });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawPlots, 120); });
@@ -396,6 +427,22 @@ document.addEventListener('click', async e => {
   if (a === 'addacc') { const n = prompt('Name of the account, for example Maybank or ASB'); if (!n?.trim()) return; const x = newAccount(n.trim(), 'savings'); save(); location.hash = '#/acc/' + x.id; return; }
   if (a === 'delacc') { if (!confirm(`Remove ${S.accounts[i].name} and its ${S.accounts[i].balances.length} balances?`)) return; S.accounts.splice(i, 1); save(); location.hash = '#/overview'; return; }
   if (a === 'delbal') { if (!confirm('Delete this balance?')) return; S.accounts.find(x => x.id === view().slice(4)).balances.splice(+b.dataset.j, 1); }
+  if (a === 'signin') return signInSheet();
+  if (a === 'closelogin') return document.getElementById('login').close();
+  if (a === 'sync') { cloud.run(); return; }
+  if (a === 'forgot') { const f = b.form, say = f.querySelector('.cmp'); if (!f.elements.email.reportValidity()) return; try { await cloud.forgot(f.elements.email.value.trim()); say.textContent = 'If that account exists, a reset link is in your email.'; } catch (x) { say.textContent = x.message; } return; }
+  if (a === 'signout') {
+    if (cloud.state.pending) await cloud.run();
+    if (cloud.state.pending && !confirm('Some changes have not reached your account. Sign out anyway and lose them?')) return;
+    if (!confirm('Sign out and remove your figures from this device? They stay in your account.')) return;
+    cloud.signOut(); for (const k of [KEY, HISTORY, KEY + '-unreadable']) localStorage.removeItem(k); await filesDb().then(db => new Promise(ok => { const t = db.transaction('files', 'readwrite'); t.objectStore('files').clear(); t.oncomplete = t.onerror = ok; })).catch(() => {}); S = upgrade({}); cloudVersions = null; location.hash = '#/overview'; render(); return;
+  }
+  if (a === 'cloudversions') { try { cloudVersions = await cloud.versions(); } catch { alert('Could not reach your account. Try again when you are online.'); } render(); return; }
+  if (a === 'goback' || a === 'gobackcloud') {
+    try { const v = a === 'goback' ? kept.list()[i] : null, d = v ? JSON.parse(v.data) : a === 'gobackcloud' ? await cloud.version(b.dataset.day) : null; if (!d) return alert('No earlier version is kept on this device. Restore a backup in Settings.');
+      if (!confirm(`Go back to the version from ${v ? when(v.at) : niceDate(b.dataset.day)}?`)) return; notice = ''; replaceAll(d, 'Before going back'); render(); } catch { alert('That version could not be opened.'); }
+    return;
+  }
   if (a === 'addslip') {
     const last = [...S.payslips].sort((x, y) => x.m.localeCompare(y.m)).at(-1), [yy, mm] = (last?.m || today().slice(0, 7)).split('-').map(Number), m = !last ? last : mm === 12 ? `${yy + 1}-01` : `${yy}-${String(mm + 1).padStart(2, '0')}`, ym = m || today().slice(0, 7);
     const g = +(prompt(`Basic salary for ${mLabel(ym)}?`, last?.basic || '') || 0); if (!g) return; const p = payFor(g, ym);
@@ -406,11 +453,11 @@ document.addEventListener('click', async e => {
   if (a === 'delwd') S.withdrawals.splice(i, 1);
   if (a === 'addsc') S.scenarios.push({ name: 'New scenario', start: 7000, bump: '', bumpAfter: '', growth: 10, cap: 10000 });
   if (a === 'delsc' && S.scenarios.length > 1) { S.scenarios.splice(i, 1); S.sel = Math.min(+S.sel, S.scenarios.length - 1); }
-  if (a === 'reset') { if (!confirm('Reset all figures to the starting ones? Your payslips, balances and edits will be lost. Back up first if unsure.')) return; S = upgrade({}); }
+  if (a === 'reset') { if (!confirm(`Reset all figures${cloud.state.in ? ', on every device you use' : ''}? You can undo this from Earlier versions.`)) return; replaceAll({}, 'Before a reset'); render(); return; }
   if (a === 'export') { const url = URL.createObjectURL(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' })); Object.assign(document.createElement('a'), { href: url, download: `money-planner-backup-${today()}.json` }).click(); return; }
   if (a === 'import') {
     const f = Object.assign(document.createElement('input'), { type: 'file', accept: '.json' });
-    f.onchange = async () => { try { const d = JSON.parse(await f.files[0].text()); if (!Array.isArray(d?.payslips)) throw 0; if (!confirm('Replace everything here with this backup?')) return; S = upgrade(d); save(); render(); } catch { alert('That file is not a valid backup.'); } };
+    f.onchange = async () => { try { const d = JSON.parse(await f.files[0].text()); if (!Array.isArray(d?.payslips)) throw 0; if (!isEmpty() && !confirm('Replace everything here with this backup? The current figures are kept in Earlier versions.')) return; replaceAll(d, 'Before restoring a backup'); render(); } catch { alert('That file is not a valid backup.'); } };
     f.click(); return;
   }
   save(); render();
@@ -418,6 +465,11 @@ document.addEventListener('click', async e => {
 document.addEventListener('submit', e => {
   e.preventDefault(); const form = e.target;
   if (form.hasAttribute('data-read')) return saveDoc(Q.items[Q.i]);
+  if (form.hasAttribute('data-login')) {
+    const say = form.querySelector('.cmp'), go = form.querySelector('.main'); go.disabled = true; say.textContent = 'Signing in…';
+    cloud.signIn(form.elements.email.value.trim(), form.elements.password.value).then(() => { document.getElementById('login').close(); form.reset(); render(); }, x => { say.textContent = x.message; go.disabled = false; form.elements.password.select(); });
+    return;
+  }
   const acc = S.accounts[+form.dataset.bal], q = Object.fromEntries(new FormData(form)), num = k => q[k] === '' || q[k] == null ? null : +q[k];
   const parts = ['p', 's', 'f'].map(num), given = parts.filter(x => x != null).length, total = num('v'), add = r2(parts.reduce((t, x) => t + (x || 0), 0));
   if (given && given < 3) return alert('Fill in all three accounts, or only the total.');
@@ -431,5 +483,19 @@ document.addEventListener('dragleave', e => { if (hasFile(e) && --drag <= 0) { d
 document.addEventListener('dragover', e => { if (hasFile(e)) e.preventDefault(); });
 document.addEventListener('drop', e => { if (!hasFile(e)) return; e.preventDefault(); drag = 0; document.body.classList.remove('dropping'); take([...e.dataTransfer.files], view().startsWith('acc/') ? view().slice(4) : ''); });
 dlg().addEventListener('cancel', e => { e.preventDefault(); if (Q) finish(); });
+// ---------- keep every copy current ----------
+const cloud = makeSync({
+  config: CLOUD, fetch: (...a) => fetch(...a), store: { get: k => localStorage.getItem(k), set: (k, v) => localStorage.setItem(k, v) },
+  read: () => S, isBlank: isEmpty, busy: () => typing() || !!Q, day: today, onStatus: () => showStatus(),
+  apply: d => { if (!isEmpty()) keepVersion('Before syncing', JSON.stringify(S)); const st = upgrade({ ...Object.fromEntries(VIEW_KEYS.map(k => [k, S[k]])), ...d }); repair(st); S = st; store(); render(); },
+  lock: f => navigator.locks ? navigator.locks.request('money-sync', { ifAvailable: true }, l => l ? f() : false) : f(),
+  files: { ids: () => [...S.payslips, ...S.accounts.flatMap(a => a.balances)].map(x => x.fileId).filter(Boolean), get: getFile, put: putFile },
+});
+addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { S = read(e.newValue); if (!typing()) render(); } catch { } });   // the same app open in another tab
+addEventListener('online', () => cloud.run()); addEventListener('focus', () => cloud.run());
+document.addEventListener('visibilitychange', () => cloud.run());   // leaving: send the last change; coming back: fetch the newest
+setInterval(() => { if (!document.hidden) cloud.run(); }, 60000);
+
 navigator.storage?.persist?.();   // ask the browser not to clear the figures when space runs low
 render();
+cloud.run();

@@ -2,6 +2,6 @@
 
 A private money tracker for Malaysia: EPF, investments, savings, payslips and tax, with forecasts. Open https://gpsports.github.io/money/
 
-Your figures and statements stay in your own browser. The page blocks its own network requests, so nothing is uploaded, and this repository holds no personal data. Estimates only, not financial or tax advice.
+Your figures stay in your browser, and in the owner's own Firebase project when signed in. The page can contact nothing else, and this repository holds no personal data. Estimates only, not financial or tax advice.
 
 PDF reading by Mozilla pdf.js (Apache 2.0).

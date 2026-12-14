@@ -10,7 +10,7 @@ function defaults() {
   return {
     taxYear: '2026', month: '', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
     payslips: [], withdrawals: [],
-    settings: { dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
+    settings: { name: '', dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
       flexWd: 0, bonusMonths: 0, eeRate: 11, inflation: 2.5, optOut: false, b27: true },
     scenarios: [
       { name: '5,000, 5% raise a year', start: 5000, bump: '', bumpAfter: '', growth: 5, cap: 10000 },
@@ -68,12 +68,50 @@ function upgrade(saved) {
   for (const x of st.accounts) if (x.color == null) { const used = st.accounts.map(y => y.color); x.color = [0, 1, 2, 3, 4, 5, 6, 7, 8].find(k => !used.includes(k)) ?? 8; }   // a colour stays with its account
   return st;
 }
-let S;
-try { S = upgrade(JSON.parse(localStorage.getItem(KEY) || '{}')); }
-catch { const bad = localStorage.getItem(KEY); if (bad) localStorage.setItem(KEY + '-unreadable', bad); S = upgrade({}); }
+// ---------- safe saving ----------
+// Earlier versions kept on this device: one a day, plus one before anything that replaces figures.
+const HISTORY = 'money-history';
+const kept = { list() { try { const l = JSON.parse(localStorage.getItem(HISTORY)); return Array.isArray(l) ? l : []; } catch { return []; } } };
+function keepVersion(why, data) {
+  if (!data) return; let list = kept.list(); if (list[0]?.data === data) return;
+  list = [{ at: new Date().toISOString(), why, data }, ...list].slice(0, 15);
+  while (list.length) { try { localStorage.setItem(HISTORY, JSON.stringify(list)); return; } catch { list.pop(); } }   // short of space: drop the oldest
+}
+// Drops rows that could crash a page (no date, not a number) and puts back anything every page relies on.
+function repair(st) {
+  const day = /^\d{4}-\d{2}-\d{2}$/, num = v => v !== '' && v != null && Number.isFinite(+v), d = defaults(), was = JSON.stringify(st);
+  st.payslips = (Array.isArray(st.payslips) ? st.payslips : []).filter(r => r && /^\d{4}-(0[1-9]|1[0-2])$/.test(r.m));
+  st.withdrawals = (Array.isArray(st.withdrawals) ? st.withdrawals : []).filter(w => w && day.test(w.d));
+  st.accounts = st.accounts.filter(a => a && a.id && a.type); for (const a of st.accounts) { a.name = String(a.name || 'Account'); a.balances = (Array.isArray(a.balances) ? a.balances : []).filter(b => b && day.test(b.d) && num(b.v)); }
+  if (!st.accounts.some(a => a.type === 'epf')) st.accounts.unshift({ id: 'epf', type: 'epf', name: 'EPF', balances: [], color: 0 });
+  if (!Array.isArray(st.scenarios) || !st.scenarios.length) st.scenarios = d.scenarios;
+  if (!st.scenarios[st.sel]) st.sel = 0;
+  for (const y of ['2026', '2027']) st.tax[y] = { ...d.tax[y], ...st.tax?.[y], reliefs: { ...st.tax?.[y]?.reliefs } };
+  return JSON.stringify(st) !== was;
+}
+const read = text => { const d = JSON.parse(text); if (!d || typeof d !== 'object' || Array.isArray(d)) throw 0; const st = upgrade(d); if (repair(st)) keepVersion('Before a repair', text); return st; };
+let S, notice = '';
+// If this device lost or rolled back its figures, forget what it last agreed with the account. Otherwise the gap would look
+// like the user deleting things, and syncing would delete them everywhere. Without it, the account's copy wins.
+function forgetBase() { try { const m = JSON.parse(localStorage.getItem('money-sync')); if (m?.base) { delete m.base; delete m.time; localStorage.setItem('money-sync', JSON.stringify(m)); } } catch { localStorage.removeItem('money-sync'); } }
+{ const text = localStorage.getItem(KEY);
+  if (text === null) forgetBase();
+  try { S = read(text || '{}'); }
+  catch {   // unreadable: set it aside and go back to the newest version that still opens
+    forgetBase(); localStorage.setItem(KEY + '-unreadable', text);
+    for (const v of kept.list()) { try { S = read(v.data); notice = `Your last save could not be read, so this is the version from ${new Date(v.at).toLocaleString('en-MY')}.`; break; } catch { } }
+    if (!S) { S = upgrade({}); notice = 'Your saved figures could not be read and no earlier version was found here. Sign in or restore a backup.'; }
+  } }
 const dobOf = () => S.settings.dob || `${new Date().getFullYear() - 30}-01-01`;
 const isEmpty = () => !S.payslips.length && S.accounts.every(a => !a.balances.length);
-const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+function store() {
+  const text = JSON.stringify(S), old = localStorage.getItem(KEY); if (text === old) return;
+  if (old && kept.list()[0]?.at.slice(0, 10) !== new Date().toISOString().slice(0, 10)) keepVersion('Daily copy', old);
+  try { localStorage.setItem(KEY, text); if (notice.startsWith('Not saved')) notice = ''; } catch { notice = 'Not saved: this browser is out of space. Use Back up now.'; }
+}
+const save = () => { store(); cloud.touch(); };
+// Replaces everything with another version, keeping the current one first.
+function replaceAll(data, why) { keepVersion(why, JSON.stringify(S)); const view = Object.fromEntries(VIEW_KEYS.map(k => [k, S[k]])); const st = upgrade({ ...view, ...data }); repair(st); S = st; save(); }
 
 // ---------- helpers ----------
 const fmt = (x, d = 2) => (x < 0 ? '-' : '') + 'RM ' + Math.abs(+x || 0).toLocaleString('en-MY', { minimumFractionDigits: d, maximumFractionDigits: d });

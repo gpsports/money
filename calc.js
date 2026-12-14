@@ -214,8 +214,9 @@ function latestBalance(acc, date) {
   return acc.balances.filter(b => b.d && b.d <= date && b.v !== '').sort((a, b) => a.d.localeCompare(b.d)).at(-1) || null;
 }
 function projectAccount(acc, from, months, monthly = +acc.monthly || 0) {
-  const plans = acc.balances.filter(b => b.d > from && b.v !== '').sort((a, b) => a.d.localeCompare(b.d));
-  const [fy, fm] = from.split('-').map(Number), rate = +acc.rate || 0, out = [+(latestBalance(acc, from)?.v ?? 0)];
+  const real = latestBalance(acc, from), plans = acc.balances.filter(b => b.d > from && b.v !== '' && !(real && b.src === 'Plan'))   // a starting plan steps aside once a real balance exists
+    .sort((a, b) => a.d.localeCompare(b.d));
+  const [fy, fm] = from.split('-').map(Number), rate = +acc.rate || 0, out = [+(real?.v ?? 0)];
   let bal = out[0];
   for (let i = 1; i <= months; i++) {
     const k = fm - 1 + i, y = fy + Math.floor(k / 12), mo = k % 12, ym = `${y}-${String(mo + 1).padStart(2, '0')}`;

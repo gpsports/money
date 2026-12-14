@@ -33,7 +33,13 @@ function readTable(text) {
     if (q) { if (ch === '"') { if (text[i + 1] === '"') { row[row.length - 1] += '"'; i++; } else q = false; } else row[row.length - 1] += ch; }
     else if (ch === '"') q = true; else if (ch === ',') row.push(''); else if (ch === '\n') { rows.push(row); row = ['']; } else if (ch !== '\r') row[row.length - 1] += ch;
   }
-  if (csv) rows.push(row); else rows.push(...text.split(/\r?\n/).map(l => l.split(/\t|\s{2,}/)));
+  if (csv) rows.push(row); else {
+    const L = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean), bare = l => !l.replace(AMOUNT, '').replace(/RM|MYR/g, '').trim();
+    for (let i = 0; i < L.length;) {   // text copied out of a picture often lists all the labels, then all the figures: pair them up again
+      let n = 0; while (i + n < L.length && bare(L[i + n])) n++;
+      if (n > 1 && rows.length >= n && rows.slice(-n).every(r => r.length === 1 && !/\d{2}/.test(r[0]))) { rows.slice(-n).forEach((r, k) => r.push(L[i + k])); i += n; } else rows.push(L[i++].split(/\t|\s{2,}/));
+    }
+  }
   const cells = [];
   rows.forEach((r, y) => r.forEach((s, x) => { if (s.trim()) cells.push({ s: s.trim(), x: x * 120, y: y * 20, w: 110, h: 12, page: 0 }); }));
   return { kind: 'table', cells, text: cells.map(c => c.s).join('\n') };
@@ -58,6 +64,18 @@ function findAmounts(cells) {
     out.push({ v, label, key: `${base}#${n}`, score, cell: c });
   }
   return out.sort((a, b) => b.score - a.score || Math.abs(b.v) - Math.abs(a.v));
+}
+
+// Which account a file belongs to. Only solid evidence picks one; otherwise '' and the app asks.
+const looksEpf = (text, kwsp) => !!kwsp || [/Persaraan|Akaun 1\b/i, /Sejahtera|Akaun 2\b/i, /Fleksibel|Akaun 3\b/i, /Penyata Ahli|i-Akaun|Kumpulan Wang Simpanan Pekerja|Employees Provident Fund/i].filter(r => r.test(text)).length >= 2;
+function chooseAccount(text, accounts, from, epfDoc) {
+  if (epfDoc) return accounts.find(a => a.type === 'epf').id;
+  const t = text.toLowerCase(), plain = /^(savings?|investments?|portfolio|account|cash|bank|fund|money|current|fixed|deposit|new|main)$/, others = accounts.filter(a => a.type !== 'epf');
+  const named = others.filter(a => a.name.toLowerCase().split(/[^a-z0-9]+/).some(w => w.length > 2 && !plain.test(w) && new RegExp(`(^|[^a-z0-9])${w}([^a-z0-9]|$)`).test(t)));
+  if (named.length === 1) return named[0].id;
+  if (others.some(a => a.id === from)) return from;                                    // attached from that account's own page
+  const inv = others.filter(a => a.type === 'invest');
+  return /net asset value|securities account|unit trust|brokerage|interactive brokers|stocks? holdings?/i.test(text) && inv.length === 1 && !named.length ? inv[0].id : '';
 }
 
 // The statement's own date: one beside "as of / statement date / to" wins, else the latest date that is not in the future.
@@ -131,4 +149,4 @@ function parseKwsp(cells) {
   out.thru = out.paid.map(x => x.m).sort().at(-1); return out;
 }
 
-if (typeof module !== 'undefined') module.exports = { parseKwsp, readTable, findAmounts, findDate, findCurrency, parsePayslip };
+if (typeof module !== 'undefined') module.exports = { looksEpf, chooseAccount, parseKwsp, readTable, findAmounts, findDate, findCurrency, parsePayslip };

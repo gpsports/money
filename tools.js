@@ -205,7 +205,7 @@ function tabEPF() {
   const res = S.scenarios.map(sc => runEPF(sc));
   const tier = v => v >= 1.3e6 ? '<span class="good">Enhanced</span>' : v >= 650000 ? '<span class="good">Adequate</span>' : v >= 390000 ? 'Basic' : '<span class="bad">Below Basic</span>';
   const box = (i, k, l) => `<td data-l="${l}">${inp(`scenarios.${i}.${k}`, { attr: `aria-label="${l}"` })}</td>`;
-  const scRows = S.scenarios.map((sc, i) => `<tr class="${i === +S.sel ? 'on' : ''}"><td><i class="dot" style="background:${COLORS[i % 8]}"></i><b data-planname="${i}">${esc(sc.name)}</b></td>${box(i, 'start', 'Starting gross')}${box(i, 'bump', 'Raised to')}${box(i, 'bumpAfter', 'After how many months')}${box(i, 'growth', 'Raise % a year')}${box(i, 'cap', 'Stop raises at')}
+  const scRows = S.scenarios.map((sc, i) => `<tr class="${i === +S.sel ? 'on' : ''}"><td><i class="dot" style="background:${COLORS[i % 8]}"></i><b data-planname="${i}">${esc(sc.name)}</b></td>${box(i, 'start', 'Starting gross')}${box(i, 'bump', 'Raised to')}${box(i, 'bumpAfter', 'After how many months')}${box(i, 'bump2', 'Raised again to')}${box(i, 'bump2After', 'After more months')}${box(i, 'growth', 'Raise % a year')}${box(i, 'cap', 'Stop raises at')}
       <td><button type="button" class="x" data-act="delsc" data-i="${i}" aria-label="Delete ${esc(sc.name)}">✕</button></td></tr>`).join('');
   const out = res.map((r, i) => { const now = real(r.final);
     return `<tr ${i === +S.sel ? 'class="on"' : ''}><td>${esc(S.scenarios[i].name)}</td><td><b>${f0(r.final)}</b></td><td><b>${f0(now)}</b></td><td>${f0(r.tEe)}</td><td>${f0(r.tEr)}</td><td>${f0(r.tDiv)}</td><td>${f0(r.tWd)}</td><td>${tier(now)}<small>Persaraan only: ${tier(now * (r.snap.share ?? .75))}</small></td></tr>`; }).join('');
@@ -246,7 +246,7 @@ function tabEPF() {
 
   <div class="card">
     <h2>Salary scenarios <span class="muted">(also used by the forecasts and the car page)</span></h2>
-    <form data-save="plans" novalidate><div class="scrollx"><table class="plans"><tr><th>Plan (named from its numbers)</th><th>Starting gross</th><th>Raised to</th><th>After months</th><th>Raise % a year</th><th>Stop raises at</th><th></th></tr>${scRows}</table></div>${saveBar('plans')}</form><p class="muted">To remove a plan, use ✕ or clear its starting gross and save.</p>
+    <form data-save="plans" novalidate><div class="scrollx"><table class="plans"><tr><th>Plan (named from its numbers)</th><th>Starting gross</th><th>Raised to</th><th>After months</th><th>Raised again to</th><th>After more months</th><th>Raise % a year</th><th>Stop raises at</th><th></th></tr>${scRows}</table></div>${saveBar('plans')}</form><p class="muted">To remove a plan, use ✕ or clear its starting gross and save.</p>
     <p><button class="btn" data-act="addsc">+ Add scenario</button> <span class="muted">Raises apply every January from 2028. Set "Raise %" to 0 for no raises. The cap stops raises once the salary reaches it (e.g. RM10,000).</span></p>
   </div>
 

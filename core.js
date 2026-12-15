@@ -93,7 +93,7 @@ function keepVersion(why, data) {
   while (list.length) { try { localStorage.setItem(HISTORY, JSON.stringify(list)); return; } catch { list.pop(); } }   // short of space: drop the oldest
 }
 // A salary plan's name always describes its own numbers; it is never typed.
-const planName = s => { const n = v => (+v).toLocaleString('en-MY'); return `${n(s.start)}${+s.bump > 0 && s.bumpAfter !== '' && s.bumpAfter != null ? ` then ${n(s.bump)} after ${s.bumpAfter} month${+s.bumpAfter === 1 ? '' : 's'}` : ''}, ${+s.growth ? `+${+s.growth}% a year${+s.cap ? ' to ' + n(s.cap) : ''}` : 'no raises'}`; };
+const planName = s => { const n = v => (+v).toLocaleString('en-MY'); return `${n(s.start)}${+s.bump > 0 && s.bumpAfter !== '' && s.bumpAfter != null ? ` then ${n(s.bump)} after ${s.bumpAfter} month${+s.bumpAfter === 1 ? '' : 's'}${+s.bump2 > 0 && s.bump2After !== '' && s.bump2After != null ? `, ${n(s.bump2)} after ${s.bump2After} more` : ''}` : ''}, ${+s.growth ? `+${+s.growth}% a year${+s.cap ? ' to ' + n(s.cap) : ''}` : 'no raises'}`; };
 // A plan with no starting salary is an emptied one: it goes, and the chosen plan stays chosen.
 function dropEmptyPlans(st) { const pick = st.scenarios[st.sel], keep = st.scenarios.filter(x => x && +x.start > 0); if (!keep.length) return; st.scenarios = keep; const i = keep.indexOf(pick); if (String(st.sel) !== String(i)) st.sel = Math.max(0, i); }
 const nameScenarios = st => { for (const x of st.scenarios) x.name = planName(x); };

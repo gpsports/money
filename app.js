@@ -158,11 +158,11 @@ function salaryWords() {
   const sc = scenario(), bump = sc.bumpAfter !== '' && sc.bumpAfter != null && +sc.bump, years = [];
   for (let y = 0; y < 40; y++) { const w = C.wageAt(sc, y * 12 + 11); if (y && w === years.at(-1)[1]) break; years.push([2027 + y, w]); }
   const top = years.at(-1), grows = years.length > 1;
-  return `<p>Starts at ${f0(sc.start)} in January 2027${bump ? `, then ${f0(sc.bump)} after ${sc.bumpAfter} month${+sc.bumpAfter === 1 ? '' : 's'}` : ''}. ${grows ? `Goes up ${+sc.growth}% every January and stays at ${f0(top[1])} from ${top[0]}.` : 'No yearly raise.'}</p>
+  return `<p>Starts at ${f0(sc.start)} in January 2027${bump ? `, then ${f0(sc.bump)} after ${sc.bumpAfter} month${+sc.bumpAfter === 1 ? '' : 's'}${+sc.bump2 > 0 && sc.bump2After !== '' && sc.bump2After != null ? `, then ${f0(sc.bump2)} after ${sc.bump2After} more` : ''}` : ''}. ${grows ? `Goes up ${+sc.growth}% every January and stays at ${f0(top[1])} from ${top[0]}.` : 'No yearly raise.'}</p>
     ${grows ? `<details><summary>Salary each year</summary><table>${years.map(([y, w]) => `<tr><td>${y}</td><td>${f0(w)}</td></tr>`).join('')}</table></details>` : ''}
 `;
 }
-const planFields = () => { const p = `scenarios.${S.scenarios.indexOf(scenario())}`; return `<details data-keep="plan"><summary>Change this salary plan</summary><div class="two" style="margin-top:10px">${field('Salary from January 2027 (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}</div>${nameLine(S.scenarios.indexOf(scenario()))}</details>`; };
+const planFields = () => { const p = `scenarios.${S.scenarios.indexOf(scenario())}`; return `<details data-keep="plan"><summary>Change this salary plan</summary><div class="two" style="margin-top:10px">${field('Salary from January 2027 (RM)', p + '.start')}${field('Raise % a year', p + '.growth')}${field('Stop raises at (RM)', p + '.cap')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}${field('Raised again to (RM, optional)', p + '.bump2')}${field('After how many more months', p + '.bump2After')}</div>${nameLine(S.scenarios.indexOf(scenario()))}</details>`; };
 const nameLine = i => `<p class="muted">Plan name: <b data-planname="${i}">${esc(S.scenarios[i].name)}</b></p>`;
 const pickPlan = () => `<label>Salary plan${sel('sel', S.scenarios.map((s, k) => [k, esc(s.name)]))}</label>`;
 
@@ -176,8 +176,8 @@ function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar butt
 function saveForm(f) {
   const vals = [...f.elements].filter(e => e.dataset.p).map(e => [e.dataset.p, e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value]);
   const emptied = p => f.dataset.save === 'plans' && vals.some(([q, v]) => /\.start$/.test(q) && v > 0) && vals.find(([q]) => q === p.replace(/\.\w+$/, '.start'))?.[1] === '';      // clearing a starting salary in the table removes that plan
-  const bad = vals.find(([p, v]) => !emptied(p) && (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(investPct|savePct)$/.test(p) && !(v >= 0 && v <= 100)) || (/(\.plan|\.target|\.bufferMonths|^budget\.expenses\.\d+\.v)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
-  const now = Object.fromEntries(vals), half = vals.find(([p, v]) => { const m = /^(scenarios\.\d+)\.(bump|bumpAfter)$/.exec(p); return m && v === '' && now[`${m[1]}.${m[2] === 'bump' ? 'bumpAfter' : 'bump'}`] !== ''; });
+  const bad = vals.find(([p, v]) => !emptied(p) && (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(investPct|savePct)$/.test(p) && !(v >= 0 && v <= 100)) || (/(\.plan|\.target|\.bufferMonths|^budget\.expenses\.\d+\.v)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter|bump2|bump2After)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
+  const now = Object.fromEntries(vals), half = vals.find(([p, v]) => { const m = /^(scenarios\.\d+)\.(bump2?)(After)?$/.exec(p); return m && v === '' && now[`${m[1]}.${m[2]}${m[3] ? '' : 'After'}`] !== ''; });
   if (bad || half) { const el = [...f.elements].find(e => e.dataset.p === (bad || half)[0]); el.closest('details')?.setAttribute('open', ''); f.querySelector('.savebar span').innerHTML = `<b class="bad">${bad ? 'Check' : 'Also fill in'} "${esc(el.getAttribute('aria-label') || el.closest('label').firstChild.textContent.trim())}"</b>`; el.focus(); return false; }
   for (const [p, v] of vals) set(S, p, v);
   dropEmptyPlans(S); nameScenarios(S); if (f.dataset.save === 'budget') applyBudget();
@@ -187,7 +187,7 @@ function saveForm(f) {
 function settle() { const f = draft(); if (!f) return true; if (!confirm('You have changes that are not saved. Save them now? Cancel discards them.')) { f.classList.remove('dirty'); return true; } return saveForm(f); }
 
 // ---------- 2027 salary forecast ----------
-const flat = g => ({ start: +g, growth: 0, bump: '', bumpAfter: '', cap: '' });
+const flat = g => ({ start: +g, growth: 0, bump: '', bumpAfter: '', bump2: '', bump2After: '', cap: '' });
 function payForecast() {
   const sc = scenario(), p = `scenarios.${S.scenarios.indexOf(sc)}`, y = year2027(sc), A = +S.settings.cmpA, B = +S.settings.cmpB, a = year2027(flat(A)), b = year2027(flat(B));
   const row = (l, f, cls = '') => `<tr class="${cls}"><td>${l}</td><td>${n2(f(a))}</td><td>${n2(f(b))}</td><td>${n2(f(b) - f(a))}</td></tr>`, m0 = k => x => x.months[0][k];
@@ -195,8 +195,8 @@ function payForecast() {
     <div class="then"><p class="lbl">Take-home for 2027</p><p class="fig2">${fmt(y.net)}</p><p class="muted">${fmt(y.gross)} earned, ${fmt(y.pcb)} tax, ${fmt(y.ee + y.er)} into EPF</p></div></header>
   <div class="cols pay"><div><section><h2>Your 2027 salary</h2>${pickPlan()}
       <form data-save="salary" novalidate><p class="acts">${[[A, '', ''], [B, '', ''], [A, B, 3]].map(([s, u, n]) => `<button type="button" class="btn" data-fill="${s}|${u}|${n}">${f0(s)}${u ? `, then ${f0(u)} after ${n} months` : ' all year'}</button>`).join(' ')}</p>
-        <div class="two">${field('Salary from January (RM)', p + '.start')}${field('Bonus in December (months)', 'settings.bonusMonths')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}</div>
-        <p class="cmp" data-preview></p>${saveBar('salary')}</form>
+        <div class="two">${field('Salary from January (RM)', p + '.start')}${field('Bonus in December (months)', 'settings.bonusMonths')}${field('Raised to (RM, optional)', p + '.bump')}${field('After how many months', p + '.bumpAfter')}${field('Raised again to (RM, optional)', p + '.bump2')}${field('After how many more months', p + '.bump2After')}</div>
+        <p class="cmp" data-preview></p>${saveBar('salary')}</form><p><button class="btn" data-act="addsc">Add a salary plan</button> <span class="muted">Starts as a copy of the plan above. Change it, then Save.</span></p>
       <p class="muted">Saving updates this salary plan everywhere: EPF, tax and car. Raises after 2027 are on the <a href="#/acc/epf">EPF page</a>.${+S.settings.bonusMonths ? ' Extra tax on the bonus is not deducted here; it shows in your Tax page bill.' : ''}</p></section></div>
     <div><section><h2>${f0(A)} or ${f0(B)}?</h2><table><tr><th>A month</th><th>${f0(A)}</th><th>${f0(B)}</th><th>Change</th></tr>${row('Your EPF', m0('eeEpf'))}${row('SOCSO', m0('socsoEe'))}${row('SKBBK', m0('skbbk'))}${row('EIS', m0('eisEe'))}${row('Income tax (PCB)', m0('pcb'))}${row('Take-home', m0('net'), 'tot')}
         <tr><th colspan="4" class="l">For the year</th></tr>${row('Take-home', x => x.net)}${row('Income tax', x => x.pcb)}${row('Into EPF, you and employer', x => x.ee + x.er)}</table>
@@ -209,7 +209,7 @@ function payForecast() {
 function preview(f) {
   const out = f.querySelector('[data-preview]'); if (!out) return; const v = k => [...f.elements].find(e => e.dataset.p?.endsWith('.' + k))?.value ?? '';
   if (!(+v('start') > 0)) { out.textContent = ''; return; }
-  const keep = S.settings.bonusMonths; S.settings.bonusMonths = +v('bonusMonths') || 0; const y = year2027({ ...scenario(), start: +v('start'), bump: v('bump') === '' ? '' : +v('bump'), bumpAfter: v('bumpAfter') === '' || v('bump') === '' ? '' : +v('bumpAfter') }); S.settings.bonusMonths = keep;
+  const keep = S.settings.bonusMonths; S.settings.bonusMonths = +v('bonusMonths') || 0; const y = year2027({ ...scenario(), start: +v('start'), bump: v('bump') === '' ? '' : +v('bump'), bumpAfter: v('bumpAfter') === '' || v('bump') === '' ? '' : +v('bumpAfter'), bump2: v('bump2') === '' ? '' : +v('bump2'), bump2After: v('bump2After') === '' || v('bump2') === '' ? '' : +v('bump2After') }); S.settings.bonusMonths = keep;
   out.textContent = `Take-home would be ${fmt(y.net / 12)} a month, ${fmt(y.net)} for 2027.`;
 }
 function epfMonths(led) {
@@ -512,7 +512,7 @@ document.addEventListener('click', async e => {
   const am = e.target.closest('.amt'), d = Q?.items[Q.i];
   if (am && d) { const a = d.found.find(x => x.key === am.dataset.key), k = d.focus || 'v'; d.val[k] = a.v; d.pick[k] = a.key; if (isEpf(d) && k !== 'v' && ['p', 's', 'f'].every(q => d.val[q] != null)) { d.val.v = r2(d.val.p + d.val.s + d.val.f); delete d.pick.v; } d.clicked = true; syncDoc(d); return; }
   const st = e.target.closest('[data-set]'); if (st) { if (['payView', 'month', 'slYear'].includes(st.dataset.set) && !settle()) return; S[st.dataset.set] = st.dataset.v; save(); render(); document.querySelector(`[data-set="${st.dataset.set}"][data-v="${st.dataset.v}"]`)?.focus(); return; }
-  const fill = e.target.closest('[data-fill]'); if (fill) { const f = fill.closest('form'), [x, u, n] = fill.dataset.fill.split('|'); for (const e of f.elements) { const k = e.dataset.p?.split('.').pop(); if (k === 'start') e.value = x; if (k === 'bump') e.value = u; if (k === 'bumpAfter') e.value = n; } return markDraft(f); }
+  const fill = e.target.closest('[data-fill]'); if (fill) { const f = fill.closest('form'), [x, u, n] = fill.dataset.fill.split('|'); for (const e of f.elements) { const k = e.dataset.p?.split('.').pop(); if (k === 'start') e.value = x; if (k === 'bump') e.value = u; if (k === 'bumpAfter') e.value = n; if (k === 'bump2' || k === 'bump2After') e.value = ''; } return markDraft(f); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const i = +b.dataset.i, a = b.dataset.act;
   if (a === 'attach') return pickFiles(b.dataset.acc || (view().startsWith('acc/') ? view().slice(4) : ''));

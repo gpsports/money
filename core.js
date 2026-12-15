@@ -10,7 +10,8 @@ function defaults() {
   return {
     taxYear: '2026', month: '', payView: 'slips', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
     payslips: [], withdrawals: [],
-    settings: { name: '', dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
+    sources: [], budget: { basis: 'latest', savePct: 30, bufferMonths: 6, saveAcc: 'savings', investAcc: 'invest', expenses: ['Food', 'Transport and fuel', 'Phone and internet', 'Car loan', 'Insurance', 'Family', 'Subscriptions', 'Fun'].map(name => ({ name, v: '' })) },
+    settings: { name: '', jobTitle: '', dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
       flexWd: 0, bonusMonths: 0, eeRate: 11, cmpA: 5500, cmpB: 6000, inflation: 2.5, optOut: false, b27: true },
     scenarios: [
       { name: '5,000, 5% raise a year', start: 5000, bump: '', bumpAfter: '', growth: 5, cap: 10000 },
@@ -67,7 +68,7 @@ function epfLedger(st) {
 // Adds new settings to older saved data, and builds the account list from the old single-balance fields.
 function upgrade(saved) {
   const d = defaults(), st = Object.assign({}, d, saved);
-  for (const k of ['settings', 'car', 'calc', 'inv', 'goal']) st[k] = { ...d[k], ...st[k] };
+  for (const k of ['settings', 'car', 'calc', 'inv', 'goal', 'budget']) st[k] = { ...d[k], ...st[k] };
   if (!Array.isArray(st.accounts)) {
     const old = saved.epfBal != null && saved.epfBalDate, inv = saved.inv;      // figures from the first version of the planner
     const c = old && epfCredited(st, { d: saved.epfBalDate, v: saved.epfBal }), fits = c && Math.abs(c.contrib - c.wd - saved.epfBal) < 1;
@@ -103,6 +104,9 @@ function repair(st) {
   st.withdrawals = (Array.isArray(st.withdrawals) ? st.withdrawals : []).filter(w => w && day.test(w.d));
   st.accounts = st.accounts.filter(a => a && a.id && a.type); for (const a of st.accounts) { a.name = String(a.name || 'Account'); a.balances = (Array.isArray(a.balances) ? a.balances : []).filter(b => b && day.test(b.d) && num(b.v)); }
   if (!st.accounts.some(a => a.type === 'epf')) st.accounts.unshift({ id: 'epf', type: 'epf', name: 'EPF', balances: [], color: 0 });
+  const ym = /^\d{4}-(0[1-9]|1[0-2])$/;
+  st.sources = (Array.isArray(st.sources) ? st.sources : []).filter(x => x && x.id && ['side', 'trading'].includes(x.kind)); for (const x of st.sources) { x.name = String(x.name || 'Income'); x.records = (Array.isArray(x.records) ? x.records : []).filter(r => r && ym.test(r.m) && Number.isFinite(+r.v)); }
+  st.budget.expenses = (Array.isArray(st.budget.expenses) ? st.budget.expenses : []).filter(e => e && typeof e === 'object');
   if (!Array.isArray(st.scenarios) || !st.scenarios.length) st.scenarios = d.scenarios;
   dropEmptyPlans(st); nameScenarios(st);
   if (!st.scenarios[st.sel]) st.sel = 0;
@@ -170,15 +174,15 @@ function year2027(sc) {
     ei: sum(months, 'eisEe'), pcb: sum(months, 'pcb'), sk: sum(months, 'skbbk'), net: sum(months, 'net') };
 }
 function taxFor(y, b) {
-  const t = S.tax[y], side = +t.sideAmt || 0, isBiz = t.sideType === 'business', isEmp = t.sideType === 'employment';
-  const o = { ya: +y, b27: !!S.settings.b27, lindung: b.sk, employment: b.gross, epfEe: b.ee, socsoEis: b.so + b.ei, pcbPaid: b.pcb, otherPcb: +t.sidePcb || 0,
-    dividends: +t.div || 0, reliefs: t.reliefs, sideEmployment: isEmp ? side : 0,
-    bizRevenue: isBiz ? side : 0, bizExpenses: isBiz ? (+t.bizExp || 0) : 0 };
+  const t = S.tax[y], side = +t.sideAmt || 0, isBiz = t.sideType === 'business', isEmp = t.sideType === 'employment', sf = typeof sideFor === 'function' ? sideFor(y) : null;   // income sources, when there are any, replace the Tax page's own boxes
+  const o = { ya: +y, b27: !!S.settings.b27, lindung: b.sk, employment: b.gross, epfEe: b.ee, socsoEis: b.so + b.ei, pcbPaid: b.pcb, otherPcb: sf ? 0 : +t.sidePcb || 0,
+    dividends: sf ? sf.div : +t.div || 0, reliefs: t.reliefs, sideEmployment: sf ? sf.emp : isEmp ? side : 0,
+    bizRevenue: sf ? sf.biz : isBiz ? side : 0, bizExpenses: sf ? 0 : isBiz ? (+t.bizExp || 0) : 0 };
   const full = C.taxYear(o);
   const salOnly = C.taxYear({ ...o, sideEmployment: 0, bizRevenue: 0, bizExpenses: 0, dividends: 0, otherPcb: 0 });
-  const sideCash = t.sideType === 'none' ? 0 : isBiz ? side - (+t.bizExp || 0) : side;
+  const sideCash = sf ? sf.emp + sf.biz : t.sideType === 'none' ? 0 : isBiz ? side - (+t.bizExp || 0) : side;
   const due = full.tax + full.divTax;
-  const cash = b.gross + sideCash + (+t.div || 0) - b.ee - b.so - b.ei - b.sk - due;
+  const cash = b.gross + sideCash + o.dividends - b.ee - b.so - b.ei - b.sk - due;
   return { full, salOnly, sideCash, cash, due, extraTax: r2(due - salOnly.tax) };
 }
 const epfAcc = () => S.accounts.find(a => a.type === 'epf');

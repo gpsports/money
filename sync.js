@@ -6,8 +6,8 @@ const VIEW_KEYS = ['payView', 'horizon', 'slYear', 'month', 'detail', 'taxYear',
 
 const same = (a, b) => a === b || (a && b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)
   && Object.keys(a).filter(k => a[k] !== undefined).length === Object.keys(b).filter(k => b[k] !== undefined).length && Object.keys(a).every(k => same(a[k], b[k])));
-const ROW_ID = { payslips: r => r.m, accounts: r => r.id, balances: r => r.d, withdrawals: r => r.d + '|' + r.a, scenarios: r => r.name };
-const WHOLE = new Set(['payslips', 'balances', 'withdrawals', 'scenarios']);      // these rows are never mixed half from one device, half from another
+const ROW_ID = { payslips: r => r.m, accounts: r => r.id, balances: r => r.d, withdrawals: r => r.d + '|' + r.a, scenarios: r => r.name, sources: r => r.id, records: r => r.m + '|' + r.v, expenses: r => r.name };
+const WHOLE = new Set(['payslips', 'balances', 'withdrawals', 'scenarios', 'records', 'expenses']);      // these rows are never mixed half from one device, half from another
 
 // Three-way merge. base = what both sides last agreed on (undefined on a device's first sync, when the cloud wins a clash).
 function merge3(base, mine, theirs, key) {

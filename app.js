@@ -176,11 +176,11 @@ function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar butt
 function saveForm(f) {
   const vals = [...f.elements].filter(e => e.dataset.p).map(e => [e.dataset.p, e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value]);
   const emptied = p => f.dataset.save === 'plans' && vals.some(([q, v]) => /\.start$/.test(q) && v > 0) && vals.find(([q]) => q === p.replace(/\.\w+$/, '.start'))?.[1] === '';      // clearing a starting salary in the table removes that plan
-  const bad = vals.find(([p, v]) => !emptied(p) && (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
+  const bad = vals.find(([p, v]) => !emptied(p) && (/\.(start|cmpA|cmpB)$/.test(p) && !/^accounts/.test(p) && !(v > 0 && v < 1e6)) || (/\.(growth|rate|divRate)$/.test(p) && !(v >= -50 && v <= 100)) || (/\.(investPct|savePct)$/.test(p) && !(v >= 0 && v <= 100)) || (/(\.plan|\.target|\.bufferMonths|^budget\.expenses\.\d+\.v)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)) || (/\.(monthly|bump|cap|flexWd|bonusMonths|bumpAfter)$/.test(p) && v !== '' && !(v >= 0 && v < 1e9)));
   const now = Object.fromEntries(vals), half = vals.find(([p, v]) => { const m = /^(scenarios\.\d+)\.(bump|bumpAfter)$/.exec(p); return m && v === '' && now[`${m[1]}.${m[2] === 'bump' ? 'bumpAfter' : 'bump'}`] !== ''; });
   if (bad || half) { const el = [...f.elements].find(e => e.dataset.p === (bad || half)[0]); el.closest('details')?.setAttribute('open', ''); f.querySelector('.savebar span').innerHTML = `<b class="bad">${bad ? 'Check' : 'Also fill in'} "${esc(el.getAttribute('aria-label') || el.closest('label').firstChild.textContent.trim())}"</b>`; el.focus(); return false; }
   for (const [p, v] of vals) set(S, p, v);
-  dropEmptyPlans(S); nameScenarios(S);
+  dropEmptyPlans(S); nameScenarios(S); if (f.dataset.save === 'budget') applyBudget();
   f.classList.remove('dirty'); lastSaved = { id: f.dataset.save, at: new Date().toISOString() }; save(); cloud.run(); return true;
 }
 // Before anything that would drop a draft. false = stay here.
@@ -245,7 +245,7 @@ function slipEpf(r) {
     diff: `This payslip says employer ${n2(r.erEpf)} and you ${n2(r.eeEpf)}, but KWSP received ${n2(e.er)} and ${n2(e.ee)} on ${e.d ? niceDate(e.d) : ''}. Ask HR.`, missing: `${tot} was due by ${niceDate(e.due)} but is not on your latest KWSP statement. Ask HR.`,
     due: `${tot} is due by ${niceDate(e.due)}. Attach your next KWSP statement to confirm it.`, none: 'Attach your KWSP statement to check that this contribution arrived.' }[e.state]}</p>`;
 }
-const pagePay = () => `<div class="seg" role="group" aria-label="Pay">${[['slips', 'Payslips'], ['2027', '2027 forecast']].map(([k, t]) => `<button data-set="payView" data-v="${k}" aria-pressed="${S.payView === k}">${t}</button>`).join('')}</div>` + (S.payView === '2027' ? payForecast() : pagePayslips());
+const pagePay = () => `<p><a href="#/income">← Income</a></p><h1>${esc(S.settings.jobTitle || 'Full-time job')}</h1><div class="seg" role="group" aria-label="Pay">${[['slips', 'Payslips'], ['2027', '2027 forecast']].map(([k, t]) => `<button data-set="payView" data-v="${k}" aria-pressed="${S.payView === k}">${t}</button>`).join('')}</div>` + (S.payView === '2027' ? payForecast() : pagePayslips());
 const grossOf = r => +r.basic + +(r.other || 0) + +r.claims;
 // The year from gross to take-home. Estimated months stay in their own column until a payslip confirms them.
 function yearSummary(rows) {
@@ -295,7 +295,7 @@ const when = t => t ? new Date(t).toLocaleString('en-MY', { day: 'numeric', mont
 let cloudVersions = null;
 function pageSettings() {
   const c = cloud.state, h = kept.list();
-  return `<h1>Settings and backup</h1><section><h2>About you</h2><div class="grid">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}<label>Date of birth<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label>${field('Inflation % (for today\'s money)', 'settings.inflation')}</div></section>
+  return `<h1>Settings and backup</h1><section><h2>About you</h2><div class="grid">${field('Your name', 'settings.name', { text: true, attr: 'autocomplete="given-name"' })}${field('Job title', 'settings.jobTitle', { text: true })}<label>Date of birth<input type="date" data-p="settings.dob" value="${esc(S.settings.dob)}"></label>${field('Inflation % (for today\'s money)', 'settings.inflation')}</div></section>
   <section><h2>Saving</h2>${!c.configured ? '<p>Saved in this browser only. Sign-in is not set up yet.</p>' : c.in ? `<p>Signed in. Your figures and statements are saved to your private GitHub repository <b>${esc(c.home)}</b>. ${esc(syncText())}.</p>${c.note ? `<p class="bad">${esc(c.note)}</p>` : ''}<p><button class="btn main" data-act="sync">Sync now</button> <button class="btn" data-act="signout">Sign out</button></p>` : `<p>Sign in to save your figures and statements to your private GitHub repository, and see the same data on your other devices.</p>${c.note ? `<p class="bad">${esc(c.note)}</p>` : ''}<p><button class="btn main" data-act="signin">Sign in</button></p>`}</section>
   <section><h2>Earlier versions</h2><p class="muted">Go back if something went wrong. Your current figures are kept as a version first.</p>
     ${h.length ? `<ul class="list">${h.map((v, i) => `<li><button data-act="goback" data-i="${i}"><span>${esc(when(v.at))}<small>${esc(v.why)}, on this device</small></span>Restore</button></li>`).join('')}</ul>` : '<p class="muted">None on this device yet. One is kept each day you make a change.</p>'}
@@ -447,7 +447,7 @@ async function saveSlips(it) {
   Q.saved.push('pay'); next();
 }
 function next() { save(); Q.i++; showItem(); render(); }
-function finish() { const s = Q.saved; Q.items.forEach(d => d.url && URL.revokeObjectURL(d.url)); Q = null; dlg().close(); if (s.length) location.hash = s.at(-1) === 'pay' ? '#/pay' : '#/acc/' + s.at(-1); render(); }
+function finish() { const s = Q.saved; Q.items.forEach(d => d.url && URL.revokeObjectURL(d.url)); Q = null; dlg().close(); if (s.length) location.hash = s.at(-1) === 'pay' ? '#/income/job' : '#/acc/' + s.at(-1); render(); }
 // One record per date: a second entry for the same day corrects the first.
 function addBalance(acc, b) { const i = acc.balances.findIndex(x => x.d === b.d); if (i >= 0) acc.balances[i] = b; else acc.balances.push(b); }
 function newAccount(name, type) { const used = S.accounts.map(a => a.color), a = { id: 'a' + Date.now(), type, name: name || 'New account', monthly: 0, start: '', rate: 0, balances: [], color: [0, 1, 2, 3, 4, 5, 6, 7].find(k => !used.includes(k)) ?? 8 }; S.accounts.push(a); return a; }
@@ -472,12 +472,13 @@ function renderPage() {
   document.getElementById('side').innerHTML = `<a class="brand" href="#/overview">Money</a><button class="btn main wide" data-act="attach">Attach statement</button>
     <a href="#/overview" ${on('overview')}><span>Overview</span></a>
     <h3>Accounts</h3>${S.accounts.map(a => `<a href="#/acc/${esc(a.id)}" ${on('acc/' + a.id)}><i class="dot" style="background:${colorOf(a)}"></i><span>${esc(a.name)}</span><b>${short(C.latestBalance(a, today())?.v || 0)}</b></a>`).join('')}<button class="add" data-act="addacc">Add an account</button>
-    <h3>Income</h3><a href="#/pay" ${on('pay')}><span>Pay</span></a><a href="#/tax" ${on('tax')}><span>Tax</span></a>
+    <h3>Income</h3><a href="#/income" ${on('income')}><span>Income</span></a><a href="#/budget" ${on('budget')}><span>Budget</span></a><a href="#/tax" ${on('tax')}><span>Tax</span></a>
     <h3>Tools</h3>${TOOLS.map(([k, t]) => `<a href="#/${k}" ${on(k)}><span>${t}</span></a>`).join('')}<a href="#/settings" ${on('settings')}><span>Settings and backup</span></a><a href="#/settings" class="sync"></a>`;
-  document.getElementById('tabs').innerHTML = `<a href="#/overview" ${on('overview')}>Overview</a><a href="#/accounts" ${on('accounts', 'acc')}>Accounts</a><button data-act="attach" aria-label="Attach statement">+</button><a href="#/pay" ${on('pay')}>Pay</a><a href="#/tools" ${on('tools', 'tax', 'settings', ...TOOLS.map(t => t[0]))}>More</a>`;
-  const pages = { overview: pageOverview, accounts: pageAccounts, pay: pagePay, tax: pageTax, tools: pageTools, settings: pageSettings, calc: tabSalary, whatif: tabInvest, epf: tabEPF, car: tabCar }, t = TOOLS.find(x => x[0] === v);
-  document.getElementById('app').innerHTML = `${notice ? `<p class="note warn" role="alert">${esc(notice)}</p>` : ''}${cloud.configured ? '<a href="#/settings" class="sync phone-only"></a>' : ''}` + (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : (pages[v] || pageOverview)());
-  if (v === 'tools') document.querySelector('#app .list').insertAdjacentHTML('afterbegin', '<li><a href="#/tax"><span>Tax<small>Your 2026 bill and the 2027 plan</small></span></a></li>');
+  document.getElementById('tabs').innerHTML = `<a href="#/overview" ${on('overview')}>Overview</a><a href="#/accounts" ${on('accounts', 'acc')}>Accounts</a><button data-act="attach" aria-label="Attach statement">+</button><a href="#/income" ${on('income', 'budget')}>Income</a><a href="#/tools" ${on('tools', 'tax', 'settings', ...TOOLS.map(t => t[0]))}>More</a>`;
+  if (v === 'pay') { location.replace('#/income/job'); return; }
+  const pages = { overview: pageOverview, accounts: pageAccounts, income: pageIncome, budget: pageBudget, 'income/job': pagePay, tax: pageTax, tools: pageTools, settings: pageSettings, calc: tabSalary, whatif: tabInvest, epf: tabEPF, car: tabCar }, t = TOOLS.find(x => x[0] === v);
+  document.getElementById('app').innerHTML = `${notice ? `<p class="note warn" role="alert">${esc(notice)}</p>` : ''}${cloud.configured ? '<a href="#/settings" class="sync phone-only"></a>' : ''}` + (t ? `<h1>${t[1]}</h1>` : '') + (v.startsWith('acc/') ? pageAccount(v.slice(4)) : v.startsWith('income/') && v !== 'income/job' ? pageSource(v.slice(7)) : (pages[v] || pageOverview)());
+  if (v === 'tools') document.querySelector('#app .list').insertAdjacentHTML('afterbegin', '<li><a href="#/budget"><span>Budget<small>Expenses, savings and investing</small></span></a></li><li><a href="#/tax"><span>Tax<small>Your 2026 bill and the 2027 plan</small></span></a></li>');
   document.querySelectorAll('details[data-keep]').forEach(d => { d.open = opened.has(d.dataset.keep); });
   bringBack(typed); drawPlots(); showStatusText(); if (keep) document.querySelector(`#app [data-p="${CSS.escape(keep)}"]`)?.focus();
 }
@@ -546,6 +547,13 @@ document.addEventListener('click', async e => {
   if (a === 'delslip') { if (!confirm(`Delete ${mLabel(S.payslips[i].m)}?`)) return; S.payslips.splice(i, 1); }
   if (a === 'addwd') S.withdrawals.push({ d: today(), a: +S.settings.flexWd || 0 });
   if (a === 'delwd') S.withdrawals.splice(i, 1);
+  if (['addsource', 'addtrading', 'delsource', 'delrec'].includes(a) && !settle()) return;
+  if (a === 'addsource') { const n = prompt('Name of the income, for example Part-time tutoring'); if (!n?.trim()) return; const x = { id: 'i' + Date.now(), kind: 'side', name: n.trim(), plan: '', investPct: 90, tax: 'business', records: [] }; S.sources.push(x); save(); location.hash = '#/income/' + x.id; return; }
+  if (a === 'addtrading') { const x = { id: 'trading', kind: 'trading', name: 'Options trading', target: 40, account: (S.accounts.find(q => q.type === 'invest') || {}).id || '', records: [] }; S.sources.push(x); save(); location.hash = '#/income/trading'; return; }
+  if (a === 'delsource') { if (!confirm(`Remove ${S.sources[i].name} and its ${S.sources[i].records.length} recorded months?`)) return; S.sources.splice(i, 1); save(); location.hash = '#/income'; return; }
+  if (a === 'delrec') { if (!confirm('Delete this month?')) return; S.sources[i].records.splice(+b.dataset.j, 1); }
+  if (a === 'addexp') { S.budget.expenses.push({ name: '', v: '' }); render(); const f = document.querySelector('#app form[data-save=budget]'); markDraft(f); f.querySelector(`[data-p="budget.expenses.${S.budget.expenses.length - 1}.name"]`)?.focus(); return; }
+  if (a === 'delexp') { const f = document.querySelector('#app form[data-save=budget]'), j = +b.dataset.j, d = keepDraft(); S.budget.expenses.splice(j, 1); if (d) d.vals = d.vals.filter(([p]) => !p.startsWith(`budget.expenses.${j}.`)).map(([p, v]) => [p.replace(/^budget\.expenses\.(\d+)\./, (m, k) => `budget.expenses.${+k > j ? k - 1 : k}.`), v]); render(); bringBack(d || { id: 'budget', vals: [] }); return; }
   if (a === 'addsc' && !settle()) return;
   if (a === 'addsc') { S.scenarios.push({ ...scenario() }); S.sel = S.scenarios.length - 1; opened.add('plan'); }
   if (a === 'delsc' && (!settle() || !confirm(`Delete "${S.scenarios[i]?.name}"?`))) return;
@@ -561,6 +569,13 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const form = e.target;
+  if (form.dataset.rec != null) {
+    const x = S.sources[+form.dataset.rec], m = form.elements.m.value, v = form.elements.v.value, say = t => { const c = form.querySelector('.savebar span'); c.innerHTML = t; };
+    if (!/^\d{4}-\d{2}$/.test(m)) return say('<b class="bad">Choose the month</b>'); if (v === '' || !Number.isFinite(+v) || (x.kind !== 'trading' && +v < 0)) return say('<b class="bad">Type the amount</b>');
+    if (m > today().slice(0, 7)) return say('<b class="bad">That month has not happened yet</b>');
+    const old = x.records.findIndex(r => r.m === m); if (old >= 0 && !confirm(`${mLabel(m)} already has ${fmt(x.records[old].v)}. Replace it?`)) return;
+    if (old >= 0) x.records.splice(old, 1); x.records.push({ m, v: r2(+v), note: form.elements.note.value.trim() }); save(); render(); return;
+  }
   if (form.hasAttribute('data-save')) { if (saveForm(form)) render(); return; }
   if (form.hasAttribute('data-read')) return saveDoc(Q.items[Q.i]);
   if (form.hasAttribute('data-login')) {

@@ -8,14 +8,14 @@ function taxPanel(y, base) {
   <div class="grid2">
     <div>
       <h3>Other income for ${y}</h3>
-      <div class="grid">
+      ${sideFor(y) ? `<table>${sideFor(y).list.map(([n, k, v]) => `<tr><td>${esc(n)}<small>${esc((TAX_KINDS.find(q => q[0] === k) || [, ''])[1])}${v.plan ? `, ${fmt(v.got)} received + ${fmt(v.plan)} planned` : ''}</small></td><td>${fmt(v.total)}</td></tr>`).join('')}</table><p class="muted">From your <a href="#/income">income sources</a>. Change them there.</p>` : `<div class="grid">
         <label>Side income type${sel(`${p}.sideType`, [['none', 'None'], ['business', 'Sole prop / freelance (business)'], ['employment', 'Second job (employment)']])}</label>
         ${t.sideType !== 'none' ? field(`Side income for the year (RM, ≈ ${f0((+t.sideAmt || 0) / 12)}/mo)`, `${p}.sideAmt`) : ''}
         ${t.sideType === 'business' ? field('Business expenses you can claim (RM/yr)', `${p}.bizExp`) : ''}
         ${t.sideType === 'employment' ? field('PCB deducted by the 2nd employer (RM/yr)', `${p}.sidePcb`) : ''}
         <label>Dividends from your Sdn Bhd: <b style="color:var(--ink)">${f0(t.div || 0)}</b>
           <input type="range" min="0" max="200000" step="5000" data-p="${p}.div" value="${+t.div || 0}"></label>
-      </div>
+      </div>`}
       <h3>Reliefs you can claim <span class="muted">(added automatically: you RM${n2(C.indivRelief(+y, !!S.settings.b27)).slice(0, -3)}; EPF up to RM4,000; SOCSO + EIS up to RM350${+y >= 2027 && S.settings.b27 ? '; LINDUNG 24 up to RM150' : ''})</span></h3>
       <div class="grid">${rel}</div>
     </div>
@@ -24,7 +24,7 @@ function taxPanel(y, base) {
       <table>
         <tr><td>Salary (taxable; claims and reimbursements left out)</td><td>${fmt(base.gross)}</td></tr>
         ${F.biz ? `<tr><td>Business income (after expenses)</td><td>${fmt(F.biz)}</td></tr>` : ''}
-        ${t.sideType === 'employment' ? `<tr><td>Second job income</td><td>${fmt(+t.sideAmt)}</td></tr>` : ''}
+        ${F.total - base.gross - F.biz > 0 ? `<tr><td>Second job income</td><td>${fmt(F.total - base.gross - F.biz)}</td></tr>` : ''}
         <tr><td><b>Total income</b></td><td><b>${fmt(F.total)}</b></td></tr>
         ${Object.entries(F.reliefs).filter(([, v]) => v > 0).map(([k, v]) => `<tr><td class="muted">− ${RELIEF_NAMES[k] || k} relief</td><td class="muted">${fmt(-v)}</td></tr>`).join('')}
         <tr><td><b>Chargeable income</b></td><td><b>${fmt(F.chargeable)}</b></td></tr>

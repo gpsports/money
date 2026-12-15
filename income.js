@@ -61,21 +61,23 @@ function tradingSummary(x) {
 }
 
 // ---------- budget ----------
+const BUDGET_YEAR = '2027';
 // Salary pays the lifestyle; what is left, and the side income, is split into savings and investing.
 function budgetNumbers() {
-  const b = S.budget, last = [...S.payslips].sort((x, y) => x.m.localeCompare(y.m)).filter(r => !r.est).at(-1) || S.payslips.at(-1), y27 = year2027(scenario());
-  const job = b.basis === '2027' ? y27.net / 12 : last ? slipNet(last) : 0, spend = sum(b.expenses, 'v'), left = job - spend, saveShare = Math.min(100, Math.max(0, +b.savePct || 0)) / 100;
+  // The budget is for 2027: job take-home is the 2027 salary forecast, side income is each source's 2027 monthly plan.
+  const b = S.budget, y27 = year2027(scenario());
+  const job = y27.net / 12, spend = sum(b.expenses, 'v'), left = job - spend, saveShare = Math.min(100, Math.max(0, +b.savePct || 0)) / 100;
   const side = sideSources().map(x => ({ x, v: +x.plan || 0, inv: Math.min(100, Math.max(0, +x.investPct || 0)) / 100 })), sideTotal = sum(side, 'v');
   const tax = sideTotal ? Math.max(0, taxFor('2027', y27).extraTax / 12) : 0, sideNet = Math.max(0, sideTotal - tax), w = sideTotal ? sum(side, s => s.v * s.inv) / sideTotal : 0;
   const toSave = Math.max(0, left) * saveShare + sideNet * (1 - w), toInvest = Math.max(0, left) * (1 - saveShare) + sideNet * w, income = job + sideTotal;
-  return { job, last, spend, left, side, sideTotal, tax, toSave, toInvest, income, rate: income ? (toSave + toInvest) / income : 0 };
+  return { job, spend, left, side, sideTotal, tax, toSave, toInvest, income, rate: income ? (toSave + toInvest) / income : 0 };
 }
 function pageBudget() {
   const b = S.budget, n = budgetNumbers(), part = (l, v, c) => [l, v, c], parts = [part('Expenses', n.spend, '#8a8f8c'), part('Tax set aside', n.tax, '#f47230'), part('Savings', n.toSave, '#00b894'), part('Investing', n.toInvest, '#257de0')].filter(p => p[1] > 0);
   const sav = S.accounts.find(a => a.id === b.saveAcc), inv = S.accounts.find(a => a.id === b.investAcc), have = sav ? C.latestBalance(sav, today())?.v || 0 : 0, cushion = n.spend * (+b.bufferMonths || 0);
   const fi = n.spend * 12 * 25, nest = [sav, inv].filter(Boolean), fiMonth = n.spend > 0 && nest.length ? (() => { const v = nest.map(a => C.projectAccount(a, today(), 600, a === sav ? n.toSave : n.toInvest)); return v[0].findIndex((_, i) => v.reduce((t, s) => t + s[i], 0) >= fi); })() : -1;
   const p = 'budget', accs = S.accounts.filter(a => a.type !== 'epf').map(a => [a.id, esc(a.name)]);
-  return `<h1>Budget</h1>
+  return `<h1>Budget for ${BUDGET_YEAR}</h1>
   <header class="top"><div><p class="lbl">Saved or invested each month</p><p class="fig">${fmt(n.toSave + n.toInvest)}</p><p class="muted">${(100 * n.rate).toFixed(0)}% of your income. For FIRE, many aim for 50% or more.</p></div>
     <div class="then"><p class="lbl">Income a month</p><p class="fig2">${fmt(n.income)}</p><p class="muted">${fmt(n.job)} job take-home${n.sideTotal ? ` + ${fmt(n.sideTotal)} other income` : ''}</p></div></header>
   ${parts.length ? `<div class="split" role="img" aria-label="${parts.map(q => `${q[0]} ${fmt(q[1])}`).join(', ')}">${parts.map(q => `<i style="flex:${q[1]};background:${q[2]}"></i>`).join('')}</div><div class="legend">${parts.map(q => `<span><i class="sq" style="background:${q[2]}"></i>${q[0]} <b>${fmt(q[1])}</b> ${(100 * q[1] / n.income).toFixed(0)}%</span>`).join('')}</div>` : ''}
@@ -85,8 +87,8 @@ function pageBudget() {
       <table class="exp">${b.expenses.map((e, j) => `<tr><td>${inp(`${p}.expenses.${j}.name`, { text: true, attr: 'aria-label="What it is" placeholder="What it is"' })}</td><td>${inp(`${p}.expenses.${j}.v`, { attr: 'aria-label="RM a month" min="0" placeholder="0"' })}</td><td><button type="button" class="x" data-act="delexp" data-j="${j}" aria-label="Remove">✕</button></td></tr>`).join('')}
         <tr class="tot"><td>Total</td><td>${n2(n.spend)}</td><td></td></tr></table><p><button type="button" class="btn" data-act="addexp">Add an expense</button></p></section>
   </div><div>
-    <section><h2>Your job pays for</h2><label>Use take-home from${sel(p + '.basis', [['latest', n.last ? `Latest payslip (${mLabel(n.last.m)}, ${fmt(slipNet(n.last))})` : 'Latest payslip'], ['2027', `2027 forecast (${fmt(year2027(scenario()).net / 12)} average)`]])}</label>
-      <table><tr><td>Take-home</td><td>${fmt(n.job)}</td></tr><tr><td>Expenses</td><td>${fmt(-n.spend)}</td></tr><tr class="tot"><td>Left over</td><td class="${n.left < 0 ? 'bad' : ''}">${fmt(n.left)}</td></tr></table>
+    <section><h2>Your job pays for</h2><p class="muted">Take-home is the monthly average of your <a href="#/income/job">${BUDGET_YEAR} salary forecast</a>.</p>
+      <table><tr><td>Take-home, ${BUDGET_YEAR} average</td><td>${fmt(n.job)}</td></tr><tr><td>Expenses</td><td>${fmt(-n.spend)}</td></tr><tr class="tot"><td>Left over</td><td class="${n.left < 0 ? 'bad' : ''}">${fmt(n.left)}</td></tr></table>
       <div class="two" style="margin-top:12px">${field('% of what is left to savings', p + '.savePct')}${field('Emergency fund, months of expenses', p + '.bufferMonths')}</div><p class="muted">The rest goes to investing.</p></section>
     <section><h2>Other income goes to</h2>${n.side.length ? `<table>${n.side.map(s => `<tr><td><a href="#/income/${esc(s.x.id)}">${esc(s.x.name)}</a><small>${Math.round(100 * s.inv)}% investing, ${100 - Math.round(100 * s.inv)}% savings</small></td><td>${fmt(s.v)}</td></tr>`).join('')}${n.tax ? `<tr><td>Tax to set aside for it</td><td>${fmt(-n.tax)}</td></tr>` : ''}</table>` : '<p class="muted">Add your other income on the <a href="#/income">Income page</a>.</p>'}</section>
     <section><h2>Where it lands</h2><div class="two"><label>Savings account${sel(p + '.saveAcc', accs)}</label><label>Investment account${sel(p + '.investAcc', accs)}</label></div>
@@ -102,7 +104,7 @@ function pageBudget() {
 const atMonthYm = i => { const [y, m] = today().split('-').map(Number), k = m - 1 + i; return [y + Math.floor(k / 12), k % 12]; };
 // After the budget is saved: its amounts become the accounts' monthly deposits.
 function applyBudget() {
-  const n = budgetNumbers(), next = addMonth(today().slice(0, 7), 1);
-  for (const [id, v] of [[S.budget.saveAcc, n.toSave], [S.budget.investAcc, n.toInvest]]) { const a = S.accounts.find(x => x.id === id); if (!a) continue; a.monthly = Math.round(v); if (!a.start) a.start = next; }
+  const n = budgetNumbers(), from = `${BUDGET_YEAR}-01`, next = addMonth(today().slice(0, 7), 1), start = next > from ? next : from;
+  for (const [id, v] of [[S.budget.saveAcc, n.toSave], [S.budget.investAcc, n.toInvest]]) { const a = S.accounts.find(x => x.id === id); if (!a) continue; a.monthly = Math.round(v); if (!a.start || a.start < start) a.start = start; }
   if (S.budget.saveAcc === S.budget.investAcc) { const a = S.accounts.find(x => x.id === S.budget.saveAcc); if (a) a.monthly = Math.round(n.toSave + n.toInvest); }
 }

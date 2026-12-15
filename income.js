@@ -24,10 +24,10 @@ function sideFor(y) {
 function pageIncome() {
   const y = thisYear(), was = String(+y - 1), side = sideSources(), tr = tradeSource(), f = year2027(scenario());
   const jobWas = S.payslips.filter(r => r.m.startsWith(was)), sidePlan = sum(side, x => yearOf(x, y).total);
-  const acc = tr && (S.accounts.find(a => a.id === tr.account) || S.accounts.find(a => a.type === 'invest')), cap = +(acc && C.latestBalance(acc, `${y}-01-01`))?.v || 0;
+  const acc = tr && (S.accounts.find(a => a.id === tr.account) || S.accounts.find(a => a.type === 'invest')), cap = +(acc && C.latestBalance(acc, `${y}-01-01`))?.v || 0, trade = tr ? cap * (+tr.target || 0) / 100 : 0;
   const row = (href, name, sub, month, plan, got) => `<tr><td><a href="${href}">${esc(name)}</a><small>${sub}</small></td><td data-l="Plan a month">${month}</td><td data-l="${y} plan"><b>${plan}</b></td><td data-l="${was} actual">${got}</td></tr>`;
   return `<h1>Income for ${y}</h1>
-  <header class="top"><div><p class="lbl">Planned income in ${y}</p><p class="fig">${fmt(f.gross + sidePlan)}</p><p class="muted">${fmt(f.gross)} from your job, ${fmt(sidePlan)} from everything else, before tax</p></div>
+  <header class="top"><div><p class="lbl">Planned income in ${y}</p><p class="fig">${fmt(f.gross + sidePlan + trade)}</p><p class="muted">${fmt(f.gross)} from your job, ${fmt(sidePlan)} from other work and your company${tr ? `, ${fmt(trade)} trading target${cap ? '' : ' (needs your 1 January balance)'}` : ''}, before tax. Trading profit stays in the account to compound.</p></div>
     <div class="then"><p class="lbl">Job take-home in ${y}</p><p class="fig2">${fmt(f.net)}</p><p class="muted">${fmt(f.net / 12)} a month, from your <a href="#/income/job">salary forecast</a></p></div></header>
   <section><h2>Where it comes from</h2><div class="scrollx"><table class="src"><tr><th>Source</th><th>Plan a month</th><th>${y} plan</th><th>${was} actual</th></tr>
     ${row('#/income/job', S.settings.jobTitle || 'Full-time job', 'Salary forecast and payslips · pays for your lifestyle', fmt(f.gross / 12) + '<small>gross</small>', fmt(f.gross), jobWas.length ? fmt(sum(jobWas, grossOf)) + '<small>gross</small>' : '–')}

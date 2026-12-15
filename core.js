@@ -8,7 +8,7 @@ const slip = (m, basic, claims, ee, er, so, soEr, eis, sk, pcb, hrdf, est = fals
   ({ m, basic, claims, other: 0, otherDed: 0, eeEpf: ee, erEpf: er, eeSocso: so, erSocso: soEr, eeEis: eis, erEis: eis, skbbk: sk, pcb, hrdf, est });
 function defaults() {
   return {
-    taxYear: '2026', month: '', payView: 'slips', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
+    taxYear: '2027', month: '', payView: '2027', horizon: '10', goal: { amount: '', date: '' }, slYear: '2026', calc: { gross: 5000, ym: '2027-01', from: 3000, to: 15000, step: 500 }, sel: 0, detail: 'yearly',
     payslips: [], withdrawals: [],
     sources: [], budget: { basis: 'latest', savePct: 30, bufferMonths: 6, saveAcc: 'savings', investAcc: 'invest', expenses: ['Food', 'Transport and fuel', 'Phone and internet', 'Car loan', 'Insurance', 'Family', 'Subscriptions', 'Fun'].map(name => ({ name, v: '' })) },
     settings: { name: '', jobTitle: '', dob: '', divRate: 5.5, workUntil: 60, endAge: 60,
@@ -69,6 +69,7 @@ function epfLedger(st) {
 function upgrade(saved) {
   const d = defaults(), st = Object.assign({}, d, saved);
   for (const k of ['settings', 'car', 'calc', 'inv', 'goal', 'budget']) st[k] = { ...d[k], ...st[k] };
+  if (!st.planned27) Object.assign(st, { taxYear: '2027', payView: '2027', planned27: 1 });   // once per device: planning screens open on 2027
   if (!Array.isArray(st.accounts)) {
     const old = saved.epfBal != null && saved.epfBalDate, inv = saved.inv;      // figures from the first version of the planner
     const c = old && epfCredited(st, { d: saved.epfBalDate, v: saved.epfBal }), fits = c && Math.abs(c.contrib - c.wd - saved.epfBal) < 1;

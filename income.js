@@ -3,7 +3,8 @@
 const TAX_KINDS = [['business', 'Business or commission income (taxed)'], ['employment', 'Second job, with an EA form (taxed)'], ['dividend', 'Dividends from your company (tax-free to RM100k)'], ['none', 'Not taxable income']];
 const sideSources = () => S.sources.filter(x => x.kind === 'side');
 const tradeSource = () => S.sources.find(x => x.kind === 'trading');
-const thisYear = () => today().slice(0, 4);
+const PLAN_YEAR = '2027';
+const thisYear = () => today().slice(0, 4) > PLAN_YEAR ? today().slice(0, 4) : PLAN_YEAR;   // the year being planned: 2027, then each new year as it arrives
 const inYear = (x, y) => (x.records || []).filter(r => r.m.startsWith(y));
 // A source's money for a year: what came in, plus the plan for months that have not started yet. The current month counts only once recorded.
 function yearOf(x, y) {
@@ -19,18 +20,20 @@ function sideFor(y) {
 }
 
 // ---------- the income page ----------
+// Planning is in 2027 terms; 2026 stays as the record of what actually came in.
 function pageIncome() {
-  const y = thisYear(), job = S.payslips.filter(r => r.m.startsWith(y)), side = sideSources(), tr = tradeSource();
-  const jobGross = sum(job, grossOf), jobNet = sum(job, slipNet), sideGot = sum(side, x => yearOf(x, y).got), last = [...job].sort((a, b) => a.m.localeCompare(b.m)).at(-1);
-  const row = (href, name, sub, month, ytd, plan) => `<tr><td><a href="${href}">${esc(name)}</a><small>${sub}</small></td><td data-l="Latest month">${month}</td><td data-l="${y} so far"><b>${ytd}</b></td><td data-l="Plan a month">${plan}</td></tr>`;
-  return `<h1>Income</h1>
-  <header class="top"><div><p class="lbl">Earned in ${y} so far</p><p class="fig">${fmt(jobGross + sideGot)}</p><p class="muted">${fmt(jobGross)} from your job, ${fmt(sideGot)} from everything else, before tax</p></div>
-    <div class="then"><p class="lbl">Job take-home in ${y}</p><p class="fig2">${fmt(jobNet)}</p><p class="muted">${job.length} months${job.some(r => r.est) ? ', ' + job.filter(r => r.est).length + ' estimated' : ''}</p></div></header>
-  <section><h2>Where it comes from</h2><div class="scrollx"><table class="src"><tr><th>Source</th><th>Latest month</th><th>${y} so far</th><th>Plan a month</th></tr>
-    ${row('#/income/job', S.settings.jobTitle || 'Full-time job', 'Payslips · pays for your lifestyle', last ? fmt(slipNet(last)) + `<small>${mLabel(last.m)}, take-home</small>` : '–', fmt(jobNet), last ? fmt(+last.basic) + '<small>gross</small>' : '–')}
-    ${side.map(x => { const r = [...(x.records || [])].sort((a, b) => a.m.localeCompare(b.m)).at(-1); return row(`#/income/${esc(x.id)}`, x.name, `${esc((TAX_KINDS.find(k => k[0] === (x.tax || 'business')) || [, ''])[1].split(' (')[0])} · ${+x.investPct || 0}% to investing`, r ? fmt(r.v) + `<small>${mLabel(r.m)}</small>` : 'Nothing yet', fmt(yearOf(x, y).got), fmt(+x.plan || 0)); }).join('')}
-    ${tr ? row(`#/income/${esc(tr.id)}`, tr.name, `Target ${+tr.target || 0}% a year on your investment account`, (r => r ? fmt(r.v) + `<small>${mLabel(r.m)}</small>` : 'Nothing yet')([...(tr.records || [])].sort((a, b) => a.m.localeCompare(b.m)).at(-1)), fmt(sum(inYear(tr, y), 'v')), '–') : ''}
-  </table></div><p><button class="btn" data-act="addsource">Add an income source</button> ${tr ? '' : '<button class="btn" data-act="addtrading">Track trading returns</button>'} <a class="btn" href="#/budget">See your budget</a></p></section>
+  const y = thisYear(), was = String(+y - 1), side = sideSources(), tr = tradeSource(), f = year2027(scenario());
+  const jobWas = S.payslips.filter(r => r.m.startsWith(was)), sidePlan = sum(side, x => yearOf(x, y).total);
+  const acc = tr && (S.accounts.find(a => a.id === tr.account) || S.accounts.find(a => a.type === 'invest')), cap = +(acc && C.latestBalance(acc, `${y}-01-01`))?.v || 0;
+  const row = (href, name, sub, month, plan, got) => `<tr><td><a href="${href}">${esc(name)}</a><small>${sub}</small></td><td data-l="Plan a month">${month}</td><td data-l="${y} plan"><b>${plan}</b></td><td data-l="${was} actual">${got}</td></tr>`;
+  return `<h1>Income for ${y}</h1>
+  <header class="top"><div><p class="lbl">Planned income in ${y}</p><p class="fig">${fmt(f.gross + sidePlan)}</p><p class="muted">${fmt(f.gross)} from your job, ${fmt(sidePlan)} from everything else, before tax</p></div>
+    <div class="then"><p class="lbl">Job take-home in ${y}</p><p class="fig2">${fmt(f.net)}</p><p class="muted">${fmt(f.net / 12)} a month, from your <a href="#/income/job">salary forecast</a></p></div></header>
+  <section><h2>Where it comes from</h2><div class="scrollx"><table class="src"><tr><th>Source</th><th>Plan a month</th><th>${y} plan</th><th>${was} actual</th></tr>
+    ${row('#/income/job', S.settings.jobTitle || 'Full-time job', 'Salary forecast and payslips · pays for your lifestyle', fmt(f.gross / 12) + '<small>gross</small>', fmt(f.gross), jobWas.length ? fmt(sum(jobWas, grossOf)) + '<small>gross</small>' : '–')}
+    ${side.map(x => row(`#/income/${esc(x.id)}`, x.name, `${esc((TAX_KINDS.find(k => k[0] === (x.tax || 'business')) || [, ''])[1].split(' (')[0])} · ${+x.investPct || 0}% to investing`, +x.plan ? fmt(+x.plan) : '<span class="muted">Not set</span>', fmt(yearOf(x, y).total), fmt(sum(inYear(x, was), 'v')))).join('')}
+    ${tr ? row(`#/income/${esc(tr.id)}`, tr.name, `Target ${+tr.target || 0}% a year on your investment account`, '–', cap ? fmt(cap * (+tr.target || 0) / 100) + '<small>profit target</small>' : '<span class="muted">Needs a 1 January balance</span>', fmt(sum(inYear(tr, was), 'v'))) : ''}
+  </table></div><p><button class="btn" data-act="addsource">Add an income source</button> ${tr ? '' : '<button class="btn" data-act="addtrading">Track trading returns</button>'} <a class="btn" href="#/budget">See your ${y} budget</a></p></section>
   ${tr ? tradingSummary(tr) : ''}`;
 }
 
@@ -39,13 +42,13 @@ function pageSource(id) {
   const i = S.sources.findIndex(x => x.id === id), x = S.sources[i]; if (!x) return pageIncome();
   const p = `sources.${i}`, y = thisYear(), trading = x.kind === 'trading', recs = (x.records || []).map((r, j) => [r, j]).sort(([a], [b]) => b.m.localeCompare(a.m));
   return `<p><a href="#/income">← Income</a></p><h1>${esc(x.name)}</h1>
-  ${trading ? tradingSummary(x) : `<header class="top"><div><p class="lbl">${y} so far</p><p class="fig">${fmt(yearOf(x, y).got)}</p><p class="muted">${inYear(x, y).length} months recorded</p></div><div class="then"><p class="lbl">${y} if the plan holds</p><p class="fig2">${fmt(yearOf(x, y).total)}</p><p class="muted">${fmt(+x.plan || 0)} a month planned</p></div></header>`}
+  ${trading ? tradingSummary(x) : `<header class="top"><div><p class="lbl">Planned for ${y}</p><p class="fig">${fmt(yearOf(x, y).total)}</p><p class="muted">${fmt(+x.plan || 0)} a month${inYear(x, y).length ? `, ${fmt(yearOf(x, y).got)} received so far` : ''}</p></div><div class="then"><p class="lbl">${+y - 1} actual</p><p class="fig2">${fmt(sum(inYear(x, String(+y - 1)), 'v'))}</p><p class="muted">${inYear(x, String(+y - 1)).length} months recorded</p></div></header>`}
   <div class="cols"><div><section><h2>${trading ? 'Profit or loss each month' : 'What came in'}</h2>
     <form data-rec="${i}" novalidate class="two"><label>Month<input type="month" name="m" value="${today().slice(0, 7)}"></label><label>${trading ? 'Profit or loss (RM, minus for a loss)' : 'Amount received (RM)'}<input type="number" step="0.01" name="v"></label><label>Note (optional)<input name="note" maxlength="80"></label><div class="savebar"><button class="btn main">Add</button><span role="status"></span></div></form>
     ${recs.length ? `<div class="scrollx"><table><tr><th>Month</th><th>${trading ? 'Profit or loss' : 'Amount'}</th><th class="l">Note</th><th></th></tr>${recs.map(([r, j]) => `<tr><td class="nw">${mLabel(r.m)}</td><td class="${r.v < 0 ? 'bad' : ''}">${n2(r.v)}</td><td class="l">${esc(r.note || '')}</td><td><button class="x" data-act="delrec" data-i="${i}" data-j="${j}" aria-label="Delete ${mLabel(r.m)}">✕</button></td></tr>`).join('')}</table></div>` : '<p class="muted">Nothing recorded yet.</p>'}</section></div>
-  <div><section><h2>Plan</h2><form data-save="src" novalidate>${field('Name', p + '.name', { text: true })}
+  <div><section><h2>Plan for ${y}</h2><form data-save="src" novalidate>${field('Name', p + '.name', { text: true })}
     ${trading ? `<div class="two">${field('Target return % a year', p + '.target')}<label>Account it trades in${sel(p + '.account', S.accounts.filter(a => a.type !== 'epf').map(a => [a.id, esc(a.name)]))}</label></div>`
-      : `<div class="two">${field('Expected a month (RM, average)', p + '.plan')}${field('% of it to investing', p + '.investPct')}</div><label>For tax${sel(p + '.tax', TAX_KINDS)}</label><p class="muted">The rest goes to savings, after setting aside its tax. ${x.tax === 'dividend' ? 'Company dividends come from profit the company has already paid tax on.' : ''}</p>`}
+      : `<div class="two">${field(`Expected a month in ${y} (RM, average)`, p + '.plan')}${field('% of it to investing', p + '.investPct')}</div><label>For tax${sel(p + '.tax', TAX_KINDS)}</label><p class="muted">The rest goes to savings, after setting aside its tax. ${x.tax === 'dividend' ? 'Company dividends come from profit the company has already paid tax on.' : ''}</p>`}
     ${saveBar('src')}</form><p><button class="link bad" data-act="delsource" data-i="${i}">Remove this source</button></p></section></div></div>`;
 }
 // Return on the investment account this year, against the yearly target, both compounding.
@@ -61,7 +64,7 @@ function tradingSummary(x) {
 }
 
 // ---------- budget ----------
-const BUDGET_YEAR = '2027';
+const BUDGET_YEAR = thisYear();
 // Salary pays the lifestyle; what is left, and the side income, is split into savings and investing.
 function budgetNumbers() {
   // The budget is for 2027: job take-home is the 2027 salary forecast, side income is each source's 2027 monthly plan.

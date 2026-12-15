@@ -245,7 +245,7 @@ function slipEpf(r) {
     diff: `This payslip says employer ${n2(r.erEpf)} and you ${n2(r.eeEpf)}, but KWSP received ${n2(e.er)} and ${n2(e.ee)} on ${e.d ? niceDate(e.d) : ''}. Ask HR.`, missing: `${tot} was due by ${niceDate(e.due)} but is not on your latest KWSP statement. Ask HR.`,
     due: `${tot} is due by ${niceDate(e.due)}. Attach your next KWSP statement to confirm it.`, none: 'Attach your KWSP statement to check that this contribution arrived.' }[e.state]}</p>`;
 }
-const pagePay = () => `<p><a href="#/income">← Income</a></p><h1>${esc(S.settings.jobTitle || 'Full-time job')}</h1><div class="seg" role="group" aria-label="Pay">${[['slips', 'Payslips'], ['2027', '2027 forecast']].map(([k, t]) => `<button data-set="payView" data-v="${k}" aria-pressed="${S.payView === k}">${t}</button>`).join('')}</div>` + (S.payView === '2027' ? payForecast() : pagePayslips());
+const pagePay = () => `<p><a href="#/income">← Income</a></p><h1>${esc(S.settings.jobTitle || 'Full-time job')}</h1><div class="seg" role="group" aria-label="Pay">${[['2027', '2027 forecast'], ['slips', 'Payslips']].map(([k, t]) => `<button data-set="payView" data-v="${k}" aria-pressed="${S.payView === k}">${t}</button>`).join('')}</div>` + (S.payView === '2027' ? payForecast() : pagePayslips());
 const grossOf = r => +r.basic + +(r.other || 0) + +r.claims;
 // The year from gross to take-home. Estimated months stay in their own column until a payslip confirms them.
 function yearSummary(rows) {
@@ -284,7 +284,7 @@ function pagePayslips() {
 
 // ---------- tax and tools ----------
 function pageTax() {
-  const y = S.taxYear, pick = `<h1>Tax</h1><div class="seg" role="group" aria-label="Tax year">${['2026', '2027'].map(k => `<button data-set="taxYear" data-v="${k}" aria-pressed="${y === k}">${k}${k === '2027' ? ' plan' : ''}</button>`).join('')}</div>`;
+  const y = S.taxYear, pick = `<h1>Tax</h1><div class="seg" role="group" aria-label="Tax year">${['2027', '2026'].map(k => `<button data-set="taxYear" data-v="${k}" aria-pressed="${y === k}">${k}${k === '2027' ? ' plan' : ''}</button>`).join('')}</div>`;
   if (y === '2027') return pick + tab2027();
   const r = S.payslips.filter(x => x.m.startsWith('2026')), base = { gross: sum(r, 'basic') + sum(r, 'other'), ee: sum(r, 'eeEpf'), so: sum(r, 'eeSocso'), ei: sum(r, 'eeEis'), pcb: sum(r, 'pcb'), sk: sum(r, 'skbbk') }, est = r.filter(x => x.est).length;
   return pick + `<div class="card"><h2>Your 2026 tax</h2><p class="muted">From your ${r.length} payslips${est ? `, ${est} of them an estimate` : ''}. Fill in the reliefs you can prove and the bill updates. An estimate: LHDN or your tax agent has the final word.</p>${taxPanel('2026', base)}</div>`;

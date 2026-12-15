@@ -167,7 +167,7 @@ function tab2027() {
       ${kpi('Average monthly income, all sources, after all tax', fmt(t.cash / 12), 'good')}
       ${kpi('Salary take-home / month (avg)', fmt(y.net / 12))}
       ${kpi('Side income / month (before tax)', fmt(t.sideCash / 12))}
-      ${kpi('Dividends / month', fmt((+S.tax[2027].div || 0) / 12))}
+      ${kpi('Dividends / month', fmt((sideFor('2027')?.div ?? (+S.tax[2027].div || 0)) / 12))}
       ${kpi('Total cash for 2027', fmt(t.cash))}
       ${kpi(F.balance < 0 ? 'Refund in 2028' : 'Tax to pay in 2028', fmt(Math.abs(F.balance)), F.balance < 0 ? 'good' : 'bad')}
     </div>

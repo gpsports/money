@@ -171,7 +171,7 @@ const pickPlan = () => `<label>Salary plan${sel('sel', S.scenarios.map((s, k) =>
 let lastSaved = {};
 const saveBar = id => `<div class="savebar"><button class="btn main" disabled>Save changes</button><span role="status">${lastSaved.id === id ? `<b class="good">Saved ${esc(when(lastSaved.at))}</b>` : ''}</span></div>`;
 const draft = () => document.querySelector('#app form.dirty');
-function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar button').disabled = false; f.querySelector('.savebar span').textContent = 'Not saved yet'; preview(f);
+function markDraft(f) { f.classList.add('dirty'); f.querySelector('.savebar button').disabled = false; f.querySelector('.savebar span').textContent = 'Not saved yet'; preview(f); liveExpenses(f);
   f.querySelectorAll('[data-planname]').forEach(el => { const i = el.dataset.planname, x = { ...S.scenarios[i] }; for (const e of f.elements) { const m = /^scenarios\.(\d+)\.(\w+)$/.exec(e.dataset.p || ''); if (m && m[1] === i) x[m[2]] = e.value; } el.textContent = planName(x); }); }
 function saveForm(f) {
   const vals = [...f.elements].filter(e => e.dataset.p).map(e => [e.dataset.p, e.type === 'number' ? (e.value === '' ? '' : +e.value) : e.value]);

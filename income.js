@@ -85,10 +85,10 @@ function pageBudget() {
   <form data-save="budget" novalidate><div class="cols"><div>
     <section><h2>Expenses a month</h2><p class="muted">What your job has to cover. Keep this steady and invest every raise: that is the FIRE plan.</p>
       <table class="exp">${b.expenses.map((e, j) => `<tr><td>${inp(`${p}.expenses.${j}.name`, { text: true, attr: 'aria-label="What it is" placeholder="What it is"' })}</td><td>${inp(`${p}.expenses.${j}.v`, { attr: 'aria-label="RM a month" min="0" placeholder="0"' })}</td><td><button type="button" class="x" data-act="delexp" data-j="${j}" aria-label="Remove">✕</button></td></tr>`).join('')}
-        <tr class="tot"><td>Total</td><td>${n2(n.spend)}</td><td></td></tr></table><p><button type="button" class="btn" data-act="addexp">Add an expense</button></p></section>
+        <tr class="tot"><td>Total</td><td data-exp="total">${n2(n.spend)}</td><td></td></tr></table><p><button type="button" class="btn" data-act="addexp">Add an expense</button></p></section>
   </div><div>
     <section><h2>Your job pays for</h2><p class="muted">Take-home is the monthly average of your <a href="#/income/job">${BUDGET_YEAR} salary forecast</a>.</p>
-      <table><tr><td>Take-home, ${BUDGET_YEAR} average</td><td>${fmt(n.job)}</td></tr><tr><td>Expenses</td><td>${fmt(-n.spend)}</td></tr><tr class="tot"><td>Left over</td><td class="${n.left < 0 ? 'bad' : ''}">${fmt(n.left)}</td></tr></table>
+      <table><tr><td>Take-home, ${BUDGET_YEAR} average</td><td>${fmt(n.job)}</td></tr><tr><td>Expenses</td><td data-exp="neg">${fmt(-n.spend)}</td></tr><tr class="tot"><td>Left over</td><td data-exp="left" data-job="${n.job}" class="${n.left < 0 ? 'bad' : ''}">${fmt(n.left)}</td></tr></table>
       <div class="two" style="margin-top:12px">${field('% of what is left to savings', p + '.savePct')}${field('Emergency fund, months of expenses', p + '.bufferMonths')}</div><p class="muted">The rest goes to investing.</p></section>
     <section><h2>Other income goes to</h2>${n.side.length ? `<table>${n.side.map(s => `<tr><td><a href="#/income/${esc(s.x.id)}">${esc(s.x.name)}</a><small>${Math.round(100 * s.inv)}% investing, ${100 - Math.round(100 * s.inv)}% savings</small></td><td>${fmt(s.v)}</td></tr>`).join('')}${n.tax ? `<tr><td>Tax to set aside for it</td><td>${fmt(-n.tax)}</td></tr>` : ''}</table>` : '<p class="muted">Add your other income on the <a href="#/income">Income page</a>.</p>'}</section>
     <section><h2>Where it lands</h2><div class="two"><label>Savings account${sel(p + '.saveAcc', accs)}</label><label>Investment account${sel(p + '.investAcc', accs)}</label></div>
@@ -107,4 +107,10 @@ function applyBudget() {
   const n = budgetNumbers(), from = `${BUDGET_YEAR}-01`, next = addMonth(today().slice(0, 7), 1), start = next > from ? next : from;
   for (const [id, v] of [[S.budget.saveAcc, n.toSave], [S.budget.investAcc, n.toInvest]]) { const a = S.accounts.find(x => x.id === id); if (!a) continue; a.monthly = Math.round(v); if (!a.start || a.start < start) a.start = start; }
   if (S.budget.saveAcc === S.budget.investAcc) { const a = S.accounts.find(x => x.id === S.budget.saveAcc); if (a) a.monthly = Math.round(n.toSave + n.toInvest); }
+}
+// While typing, the expense total and what is left update before Save.
+function liveExpenses(f) {
+  const tot = f.querySelector('[data-exp="total"]'); if (!tot) return;
+  const t = [...f.elements].filter(e => /^budget\.expenses\.\d+\.v$/.test(e.dataset.p || '')).reduce((a, e) => a + (+e.value || 0), 0), left = f.querySelector('[data-exp="left"]');
+  tot.textContent = n2(t); f.querySelector('[data-exp="neg"]').textContent = fmt(-t); left.textContent = fmt(+left.dataset.job - t); left.classList.toggle('bad', +left.dataset.job - t < 0);
 }
